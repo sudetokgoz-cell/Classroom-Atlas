@@ -749,9 +749,22 @@ function renderItems(){
 /* ---------- nesne sesleri: dosya yok, tarayıcıda sentezlenir; her nesnenin kendi sesi ---------- */
 let actx=null;
 const sndOn=()=>{try{return localStorage.getItem('ca-snd')!=='0'}catch(e){return true}};
+// iPhone: sessiz moddayken de Web Audio çalsın (iOS 17+)
+try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
 function ac(){if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;try{actx=new C()}catch(e){return null}}
- if(actx.state==='suspended')actx.resume().catch(()=>{});return actx}
-addEventListener('pointerdown',()=>{if(sndOn())ac()},{passive:true}); // tarayıcılar sesi ilk dokunuştan sonra açar
+ if(actx.state!=='running'&&actx.state!=='closed')actx.resume().catch(()=>{});return actx}
+// mobil tarayıcılar sesi ancak bir dokunuş sırasında açar: her dokunuşta (gerekirse) sessiz bir ses çalarak kilidi aç
+function unlockAudio(){if(!sndOn())return;const c=ac();if(!c||c.state==='running'&&unlockAudio.done)return;
+ try{const b=c.createBuffer(1,1,22050),s=c.createBufferSource();s.buffer=b;s.connect(c.destination);s.start(0);unlockAudio.done=true}catch(e){}}
+['pointerdown','touchend','click','keydown'].forEach(ev=>addEventListener(ev,unlockAudio,{passive:true,capture:true}));
+// arka plandan dönünce (telefon kilidi, sekme değişimi) askıya alınan sesi yeniden başlat
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&actx&&sndOn())ac()});
+// ses çalmayı dene; bağlam askıdaysa önce uyandır, sonra çal
+function withAudio(fn){if(!sndOn())return;const c=ac();if(!c)return;
+ if(c.state==='running'){try{fn(c)}catch(e){}return}
+ c.resume().then(()=>{if(c.state==='running')try{fn(c)}catch(e){}}).catch(()=>{});
+ // tarayıcı henüz izin vermediyse bir kez söyle
+ setTimeout(()=>{if(c.state!=='running'&&!withAudio.told){withAudio.told=true;toast('🔊 Sesleri duymak için ekrana bir kez dokun')}},300)}
 function tone(c,{type='sine',f=440,f2=0,t=0,d=.15,v=.12}){const o=c.createOscillator(),g=c.createGain(),s=c.currentTime+t;o.type=type;o.frequency.setValueAtTime(f,s);if(f2)o.frequency.exponentialRampToValueAtTime(f2,s+d);
  g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(v,s+.012);g.gain.exponentialRampToValueAtTime(.0001,s+d);o.connect(g).connect(c.destination);o.start(s);o.stop(s+d+.03)}
 function noise(c,{t=0,d=.12,v=.12,f=2000,f2=0,q=1,type='bandpass'}){const n=Math.max(1,c.sampleRate*d|0),b=c.createBuffer(1,n,c.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);
@@ -768,8 +781,8 @@ const SFX=[
  c=>{tone(c,{f:120,f2:70,d:.14,v:.22});tone(c,{f:110,f2:65,t:.2,d:.16,v:.18});[1047,1319,1568].forEach((f,i)=>tone(c,{type:'triangle',f,t:.3+i*.07,d:.25,v:.05}))}, // ❤️ kalp atışı + çın
  c=>{noise(c,{d:.45,v:.12,f:900,f2:400,q:.8,type:'lowpass'});tone(c,{f:330,f2:290,t:.05,d:.3,v:.05});tone(c,{f:520,t:.42,d:.12,v:.05})},       // ☕ dökülme + fincan
  c=>{[2637,3136,2349].forEach((f,i)=>tone(c,{type:'triangle',f,t:i*.07,d:.09,v:.07}));noise(c,{t:.26,d:.3,v:.06,f:1200,f2:500,q:3})}];         // buzlu latte: buz şıngırtısı + pipet
-function sfx(i){if(!sndOn())return;const c=ac();if(!c||c.state!=='running')return;try{SFX[i|0]&&SFX[i|0](c)}catch(e){}}
-function whoosh(){if(!sndOn())return;const c=ac();if(!c||c.state!=='running')return;try{noise(c,{d:.28,v:.05,f:500,f2:2400,q:1.2})}catch(e){}}
+function sfx(i){const f=SFX[i|0];if(f)withAudio(f)}
+function whoosh(){withAudio(c=>noise(c,{d:.28,v:.05,f:500,f2:2400,q:1.2}))}
 function throwAt(to){
  if(!canThrow()||!to||to===uid)return;const now=Date.now();if(now-lastThrow<300)return;lastThrow=now;
  const p={from:uid,to,i:item};
@@ -1076,6 +1089,20 @@ function localMode(msg){
  if(me){me.uid=uid;students[uid]=me}
  dbReady=true;renderAll();tryJoin();if(msg)toast(msg);
 }
+/* ---------- yeni sürüm denetimi: GitHub sayfayı 10 dk önbellekte tutar; yeni sürüm çıkınca sayfa kendini yeniler ---------- */
+const BUILD='2026-12-21-ses';
+async function checkBuild(){
+ try{const t=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');
+  const m=t.match(/const BUILD='([^']+)'/);if(!m||m[1]===BUILD)return;
+  const busyTyping=()=>{const a=document.activeElement;return a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)};
+  const go=()=>{if(busyTyping()||saving)return setTimeout(go,3000);
+   try{sessionStorage.setItem('ca-upd','1')}catch(e){}
+   const q=new URLSearchParams(location.search);q.set('v',Date.now());location.replace(location.pathname+'?'+q+location.hash)};
+  go()}catch(e){}}
+setTimeout(checkBuild,4000);setInterval(checkBuild,120000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkBuild()});
+try{if(sessionStorage.getItem('ca-upd')){sessionStorage.removeItem('ca-upd');setTimeout(()=>toast('Site güncellendi ✨'),1200)}}catch(e){}
+
 async function start(){
  renderStatic();
  const loc=lsGet();if(loc&&loc.name)me=norm(loc);
