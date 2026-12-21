@@ -57,6 +57,7 @@ input{font:16px Nunito,system-ui,sans-serif;min-height:44px;padding:8px 12px;bor
 .scene .crew{position:absolute;left:4%;right:4%;bottom:6%;display:flex;justify-content:space-around;align-items:flex-end}
 .scene .crew svg{width:28%;height:auto}
 /* eğitmen paneli: oda seçici, katlanır yönetim */
+.invrow{align-items:center;gap:10px;padding-top:12px;border-top:2px dashed color-mix(in srgb,var(--ink),transparent 70%)}.invrow[hidden]{display:none}
 .roompick{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
 .roompick[hidden]{display:none}
 select{font:700 16px Nunito,system-ui,sans-serif;min-height:44px;padding:8px 12px;border-radius:12px;border:2px solid var(--ink);background:var(--card);color:var(--ink);max-width:100%}
@@ -322,6 +323,13 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
     <button class="ghost" id="csvBtn">Öğrenci listesini indir (CSV)</button>
     <button class="ghost" id="anBtn">Analizi indir (CSV)</button>
     <button class="ghost" id="clearBtn">Cevapları temizle</button>
+  </div>
+  <div class="row invrow" id="invRow" hidden>
+    <b>Başka bir eğitmeni davet et:</b>
+    <select id="invH" aria-label="Davetin geçerlilik süresi"><option value="2">2 saat</option><option value="24" selected>1 gün</option><option value="168">7 gün</option></select>
+    <button id="invBtn">Eğitmen giriş QR'ı</button>
+    <button class="ghost" id="revBtn" hidden>Tüm davetleri iptal et</button>
+    <span class="sm mut" id="invInfo"></span>
   </div>
   <div id="tpBody"></div>
   <div id="tpClasses"></div>
@@ -963,7 +971,9 @@ async function fetchRows(cls){const r=cls?await db.rpc('atlas_class_rows',{p_cla
 const busy=async(fn)=>{try{await fn()}catch(e){console.warn(e);toast('İşlem yapılamadı: '+(e.message||e))}};
 const baseURL=()=>location.origin+location.pathname;
 const studentLink=id=>baseURL()+'?sinif='+encodeURIComponent(id);
-const teacherLink=id=>baseURL()+'?sinif='+encodeURIComponent(id)+'&ogretmen='+encodeURIComponent(teacherKey)+'#panel';
+// eğitmen linki: anahtarla girdiysen anahtarla, davetle girdiysen aynı davetle (süresi dolunca kapanır)
+const teacherLink=id=>baseURL()+'?sinif='+encodeURIComponent(id)+(teacherKey?'&ogretmen='+encodeURIComponent(teacherKey):'&davet='+encodeURIComponent(inviteTok))+'#panel';
+let inviteTok='';
 
 /* ---------- QR ile katılım ---------- */
 const joinURL=id=>studentLink(id)+'#oyun';
@@ -976,12 +986,13 @@ function renderQrHome(){
  $('#qrHome').innerHTML=qrSvg(u);$('#qrHomeUrl').textContent=u.replace(/^https?:\/\//,'').replace(/#oyun$/,'');
 }
 const homeQrURL=()=>hasClassParam&&!classMissing?joinURL(CLASS):baseURL();
-function showQR(id,title,url){
+function showQR(id,title,url,note){
  if(!window.qrcode){toast('QR kütüphanesi yüklenemedi');return}
  const u=url||joinURL(id),d=document.createElement('div');d.className='qrfull';d.setAttribute('role','dialog');d.setAttribute('aria-label','Katılım QR kodu');
- d.innerHTML=`<div class="qin"><h2>${esc(title||'Sınıfa katıl')}</h2>${qrSvg(u)}<p>${esc(u.replace(/^https?:\/\//,'').replace(/#oyun$/,''))}</p><button id="qrClose">Kapat</button></div>`;
+ d.innerHTML=`<div class="qin"><h2>${esc(title||'Sınıfa katıl')}</h2>${qrSvg(u)}<p>${note?esc(note):esc(u.replace(/^https?:\/\//,'').replace(/#oyun$/,''))}</p><div class="row" style="justify-content:center">${note?'<button class="ghost" id="qrCopy">Linki kopyala</button>':''}<button id="qrClose">Kapat</button></div></div>`;
  const close=()=>{d.remove();removeEventListener('keydown',esc_)};const esc_=e=>{if(e.key==='Escape')close()};
- d.onclick=e=>{if(e.target===d)close()};document.body.append(d);$('#qrClose').onclick=close;$('#qrClose').focus();addEventListener('keydown',esc_);
+ d.onclick=e=>{if(e.target===d)close()};document.body.append(d);$('#qrClose').onclick=close;$('#qrClose').focus();
+ if($('#qrCopy'))$('#qrCopy').onclick=()=>navigator.clipboard.writeText(u).then(()=>toast('Davet linki kopyalandı'),()=>window.prompt('Davet linki:',u));addEventListener('keydown',esc_);
 }
 const classTitle=()=>classInfo?.title||(CLASS==='cod305'?'COD 305':CLASS);
 $('#qrHome').onclick=()=>{const u=homeQrURL();showQR(CLASS,u===baseURL()?'Classroom Atlas':classTitle(),u)};
@@ -1096,6 +1107,19 @@ const curRows=()=>Object.values(students).filter(s=>s&&Array.isArray(s.answers))
 $('#csvBtn').onclick=()=>{if(!isTeacher)return;dl(`atlas-${CLASS}-ogrenciler-${day()}.csv`,studentRows(curRows(),false))};
 $('#anBtn').onclick=()=>{if(!isTeacher)return;dl(`atlas-${CLASS}-analiz-${day()}.csv`,analysisRows(curRows(),CLASS))};
 $('#qrBtn').onclick=()=>showQR(CLASS,classTitle());
+// eğitmen daveti: süreli kod üretir; QR'ı tarayan kişi anahtar girmeden eğitmen panelini açar
+$('#invBtn').onclick=()=>busy(async()=>{const h=+$('#invH').value||24;
+ const r=await db.rpc('atlas_create_invite',{p_hours:h});if(r.error)throw r.error;const row=(r.data||[])[0];if(!row?.token)throw new Error('davet oluşturulamadı');
+ const until=new Date(row.expires_at).toLocaleString('tr-TR',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+ showQR(CLASS,'Eğitmen girişi',baseURL()+'?sinif='+encodeURIComponent(CLASS)+'&davet='+encodeURIComponent(row.token)+'#panel',
+  `Tarayan kişi eğitmen paneline girer · ${until} tarihine kadar geçerli`);loadInvites()});
+$('#revBtn').onclick=()=>{if(!window.confirm('Tüm eğitmen davetleri iptal edilsin mi? Davetle girmiş herkesin panel erişimi hemen kapanır. Anahtarla girenler etkilenmez.'))return;
+ busy(async()=>{const r=await db.rpc('atlas_revoke_invites');if(r.error)throw r.error;toast((r.data||0)+' davet iptal edildi');loadInvites()})};
+async function loadInvites(){const row=$('#invRow');row.hidden=!isAdmin;if(!isAdmin)return;$('#revBtn').hidden=!teacherKey;
+ // davetle gelen eğitmen yeni davet oluşturamaz (davetler zincirle uzatılamasın)
+ $('#invBtn').hidden=$('#invH').hidden=row.querySelector('b').hidden=!teacherKey;
+ if(!teacherKey){$('#invInfo').textContent='Davetle girdin; davetin süresi bitince panel kapanır.';return}
+ const r=await db.rpc('atlas_invite_count');$('#invInfo').textContent=r.error?'':(r.data?r.data+' etkin davet':'Etkin davet yok')}
 $('#linkBtn').onclick=()=>{const u=studentLink(CLASS);navigator.clipboard.writeText(u).then(()=>toast('Öğrenci linki kopyalandı: '+u),()=>window.prompt('Öğrenci linki:',u))};
 $('#clearBtn').onclick=async()=>{
  if(!db||!isTeacher||useSample){toast('Temizlemek için yetkili eğitmen olarak canlı sınıfı aç.');return}
@@ -1121,7 +1145,7 @@ function localMode(msg){
  dbReady=true;renderAll();tryJoin();if(msg)toast(msg);
 }
 /* ---------- yeni sürüm denetimi: GitHub sayfayı 10 dk önbellekte tutar; yeni sürüm çıkınca sayfa kendini yeniler ---------- */
-const BUILD='2026-12-21-cihaz';
+const BUILD='2026-12-21-davet';
 async function checkBuild(){
  try{const t=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');
   const m=t.match(/const BUILD='([^']+)'/);if(!m||m[1]===BUILD)return;
@@ -1138,7 +1162,7 @@ async function start(){
  renderStatic();
  const loc=lsGet();if(loc&&loc.name)me=norm(loc);
  uid=me?.uid||null;
- {const k=new URLSearchParams(location.search).get('ogretmen');canEdit=k!==null;teacherKey=k||''}
+ {const q=new URLSearchParams(location.search),k=q.get('ogretmen');canEdit=k!==null;teacherKey=k||'';inviteTok=k?'':(q.get('davet')||'')}
  route();
  if(!window.supabase||!CFG.url||!CFG.key)return localMode(CFG.url?'Supabase kütüphanesi yüklenemedi: yalnız bu cihazda çalışıyor':'');
  try{
@@ -1162,6 +1186,11 @@ async function start(){
   const{error}=await db.rpc('claim_teacher',{p_class:CLASS,p_key:teacherKey});
   isTeacher=isAdmin||!error;canEdit=isTeacher;if(error)console.warn(error);if(!isTeacher)toast('Eğitmen anahtarı geçersiz');
   if(isTeacher&&!location.hash)location.hash='#panel';route()}
+ else if(inviteTok){ // eğitmen daveti (QR): süreli kodla giriş, ana anahtar gerekmez
+  const a=await db.rpc('atlas_invite_login',{p_token:inviteTok});isAdmin=!a.error;isTeacher=isAdmin;canEdit=isTeacher;
+  if(a.error){console.warn(a.error);toast('Eğitmen daveti geçersiz ya da süresi dolmuş')}
+  if(isTeacher&&!location.hash)location.hash='#panel';route()}
+ if(isAdmin)loadInvites();
  // sınıf var mı (eğitmen silmiş ya da link hatalı olabilir); tablo henüz kurulmadıysa kontrol atlanır
  // sınıflar: bu sınıf var mı / açık mı, öğrencinin seçebileceği açık sınıflar
  {let r=await db.from('atlas_classes').select('id,title,is_open');
