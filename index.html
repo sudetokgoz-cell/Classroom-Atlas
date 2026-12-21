@@ -266,13 +266,16 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
 
 <!-- EĞİTMEN PANELİ: yalnızca ?ogretmen=ANAHTAR ile ve anahtar sunucuda doğrulanınca görünür -->
 <section class="view band" id="v-panel" hidden><div class="in">
-  <h2>Eğitmen paneli</h2>
+  <h2 id="tpTitle">Eğitmen paneli</h2>
   <p class="mut" id="tpSub" style="margin-top:8px"></p>
   <div class="row">
-    <button class="ghost" id="csvBtn">Veriyi CSV olarak kopyala</button>
-    <button class="ghost" id="clearBtn">Sınıfı sıfırla</button>
+    <button class="ghost" id="linkBtn">Öğrenci linkini kopyala</button>
+    <button class="ghost" id="csvBtn">Öğrenci listesini indir (CSV)</button>
+    <button class="ghost" id="anBtn">Analizi indir (CSV)</button>
+    <button class="ghost" id="clearBtn">Cevapları temizle</button>
   </div>
   <div id="tpBody"></div>
+  <div id="tpClasses"></div>
 </div></section>
 </main>
 
@@ -465,16 +468,20 @@ let peers=[];          // canlı oda
 let me=null;           // kendi kaydım
 let pend=null;         // cevap verildi, "sonraki" bekleniyor
 let view='ana';
-const LS='ca-me-v1';
-function lsGet(){try{return JSON.parse(localStorage.getItem(LS)||'null')}catch(e){return null}}
-function lsSet(v){try{localStorage.setItem(LS,JSON.stringify(v))}catch(e){}}
+// her sınıfın kendi yerel kaydı (cod305 eski anahtarı korur)
+const LSK=()=>CLASS==='cod305'?'ca-me-v1':'ca-me-v1-'+CLASS;
+function lsGet(){try{return JSON.parse(localStorage.getItem(LSK())||'null')}catch(e){return null}}
+function lsSet(v){try{localStorage.setItem(LSK(),JSON.stringify(v))}catch(e){}}
 
 function norm(raw,id){if(!raw||typeof raw!=='object')return null;return{uid:String(raw.uid||id||''),name:String(raw.name||'Anonim').slice(0,24),joined:Number(raw.joined)||0,answers:clean(raw.answers),step:Math.max(0,Math.min(N,Number(raw.step)||0)),done:!!raw.done,updated:Number(raw.updated)||0}}
 
 /* ---------- Supabase: ortak veri + canlı sınıf ---------- */
 const CFG=window.ATLAS_SUPABASE||{};
-const CLASS=String(CFG.sinif||'cod305').toLowerCase().replace(/[^a-z0-9_-]/g,'-').slice(0,40)||'cod305';
+// sınıf: linkteki ?sinif=… (eğitmenin açtığı sınıflar), yoksa ayardaki varsayılan
+const slug=v=>String(v||'').toLocaleLowerCase('tr').replace(/ı/g,'i').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
+const CLASS=slug(new URLSearchParams(location.search).get('sinif'))||slug(CFG.sinif)||'cod305';
 let chan=null,online={},teacherKey='',firstLoad=true,rtTimer=null,isTeacher=false,summary=null;
+let isAdmin=false,classInfo=null,classMissing=false,classList=null; // isAdmin: çoklu sınıf yönetimi (supabase-sinif-yonetimi.sql)
 // başkalarının kaydı yalnızca avatar + ilerleme taşır (cevap yok); kendi kaydım ve örnek sınıf cevap taşır
 const sco=s=>s.answers?score(s.answers):s.scores;
 const prog=s=>s.answers?cnt(s.answers):s.answered;
@@ -535,7 +542,8 @@ async function refresh(){
  try{
   const nx={};
   if(isTeacher){ // eğitmen: bireysel cevaplar (yalnızca eğitmen anahtarıyla açılan oturum)
-   const{data,error}=await db.rpc('teacher_rows',{p_class:CLASS});if(error)throw error;
+   const{data,error}=isAdmin?await db.rpc('atlas_class_rows',{p_class:CLASS}):await db.rpc('teacher_rows',{p_class:CLASS});if(error)throw error;
+   if(isAdmin)loadClasses();
    for(const r of data||[]){const v=fromRow(r);if(v&&v.uid)nx[v.uid]=v}
    summary=null;
   }else{ // öğrenci: sınıftakilerin yalnızca avatar + ilerlemesi, kendi cevaplarım, sınıf toplamları
@@ -595,11 +603,13 @@ function renderBoard(){
   <h2>Sınıftan çıktın</h2><p class="note">30 dakika boyunca işlem yapmadığın için sıran boşaltıldı. Cevapların kaydedildi; döndüğünde aynı karakterle kaldığın yerden devam edersin.</p>
   <div class="row"><button id="backB">Sınıfa dön</button></div>`;
   $('#backB').onclick=comeBack;return}
+ if(!me&&classMissing&&!isTeacher){b.innerHTML=`<div class="ph"><span>Classroom Atlas</span><span>${esc(CLASS)}</span></div>
+  <h2>Bu sınıf bulunamadı</h2><p class="note">Sınıf kapatılmış ya da link hatalı olabilir. Eğitmeninden güncel linki iste.</p>`;return}
  if(!me){
   const label=pendingJoin?'Sınıfa bağlanıyor…':'Sıramı al';
   // form zaten ekrandaysa yeniden çizme: yazılan takma ad ve klavye odağı kaybolmasın
   if($('#joinF')){const jb=$('#joinB');jb.textContent=label;jb.disabled=!!pendingJoin;return}
-  b.innerHTML=`<div class="ph"><span>Classroom Atlas · COD 305</span><span>${N} senaryo · yaklaşık 6 dakika</span></div>
+  b.innerHTML=`<div class="ph"><span>Classroom Atlas · ${esc(classInfo?.title||(CLASS==='cod305'?'COD 305':CLASS))}</span><span>${N} senaryo · yaklaşık 6 dakika</span></div>
   <h2>Sınıfa katıl</h2><p class="note">Doğru ya da yanlış cevap yok. Bir takma ad seç; sınıfta yalnızca bu ad ve karakterin görünür, cevapların notlandırmada kullanılmaz.</p>
   <form class="join" id="joinF"><label for="nick">Takma ad</label><input id="nick" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="ör. Mavi Kalem" required value="${esc(nickDraft)}">
   <div class="row" style="margin-top:0"><button type="submit" id="joinB" ${pendingJoin?'disabled':''}>${label}</button></div></form>`;
@@ -706,9 +716,77 @@ function renderAnalysis(){
  </div>`;
 }
 
+/* ---------- dışa aktarma: Excel (Türkçe) için ; ayraçlı, UTF-8 BOM'lu CSV ---------- */
+const csvOf=rows=>rows.map(r=>r.map(v=>{const s=String(v??'');return /[;"\n]/.test(s)?`"${s.replace(/"/g,'""')}"`:s}).join(';')).join('\r\n');
+function dl(name,rows){const b=new Blob(['﻿'+csvOf(rows)],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
+const day=()=>new Date().toISOString().slice(0,10);
+const tstr=t=>t?new Date(t).toLocaleString('tr-TR'):'';
+const rowsOf=v=>(v||[]).map(r=>({...fromRow(r),cls:String(r.class_id||'')})).filter(s=>s&&s.uid);
+function studentRows(ls,withClass){
+ const head=[...(withClass?['sinif']:[]),'ad','tamamladi','cevaplanan','katilma','son_islem',...Q.map((_,i)=>'S'+(i+1)),...DIMS.map(d=>d.tr)];
+ return[head,...ls.map(s=>{const sc=score(s.answers);return[...(withClass?[s.cls]:[]),s.name,s.done?1:0,cnt(s.answers),tstr(s.joined),tstr(s.updated),...s.answers.map(a=>a==null?'':L[a]),...DIMS.map(d=>sc[d.k])]})]}
+function analysisRows(ls,cls){
+ const A=analyze(ls),n=A.n||1,out=[];
+ out.push(['Sınıf',cls],['Katılımcı',A.n],['Tamamlayan',A.done],['Ortalama ilerleme (%)',Math.round(A.prog*100)],[]);
+ out.push(['Eğilim','Kişi','Oran (%)','Ortalama puan']);A.ten.forEach(t=>out.push([t.d.tr,t.c,Math.round(t.c/n*100),t.avg.toFixed(2)]));out.push([]);
+ out.push(['Aşama','AI kullanım yoğunluğu (0-3)','Cevap sayısı']);A.ph.forEach(p=>out.push([p.p,p.v.toFixed(2),p.c]));out.push([]);
+ out.push(['Senaryo','Aşama','Konu','A','B','C','D']);Q.forEach((q,i)=>out.push(['S'+(i+1),PH[q.p],q.k,...A.qd[i]]));out.push([]);
+ const op=A.n?opportunities(A):[];out.push(['Pedagojik fırsatlar']);op.forEach(([t,d])=>out.push([t,d]));
+ return out}
+async function fetchRows(cls){const r=cls?await db.rpc('atlas_class_rows',{p_class:cls}):await db.rpc('atlas_all_rows');if(r.error)throw r.error;return rowsOf(r.data)}
+const busy=async(fn)=>{try{await fn()}catch(e){console.warn(e);toast('İşlem yapılamadı: '+(e.message||e))}};
+const baseURL=()=>location.origin+location.pathname;
+const studentLink=id=>baseURL()+(id==='cod305'?'':'?sinif='+encodeURIComponent(id));
+const teacherLink=id=>baseURL()+'?sinif='+encodeURIComponent(id)+'&ogretmen='+encodeURIComponent(teacherKey)+'#panel';
+
+let classLoading=0;
+async function loadClasses(force){
+ if(!isAdmin||(!force&&Date.now()-classLoading<15000))return;classLoading=Date.now();
+ const r=await db.rpc('atlas_list_classes');if(r.error){console.warn(r.error);return}
+ classList=r.data||[];if(view==='panel')renderClasses();
+}
+// sınıf listesi yalnızca verisi değişince yeniden çizilir (forma yazılan metin ve odak korunur)
+let classShown='';
+function renderClasses(){
+ if(isAdmin&&!classList)loadClasses(true);
+ const sig=JSON.stringify([isAdmin,classList,CLASS]);if(sig===classShown&&$('#tpClasses').innerHTML)return;
+ const ae=document.activeElement;if(ae&&(ae.id==='ncTitle'||ae.id==='ncId'))return;
+ classShown=sig;$('#tpClasses').innerHTML=classesHTML();bindClasses();
+}
+function classesHTML(){
+ if(!isAdmin)return `<div class="pan" style="margin-top:18px"><h3>Sınıflar</h3><p class="sm mut">Birden fazla sınıf açmak, eski sınıfları görmek ve toplu indirmek için Supabase'de <b>supabase-sinif-yonetimi.sql</b> dosyasını bir kez çalıştırın. Şu an yalnızca bu sınıf (<b>${esc(CLASS)}</b>) yönetiliyor.</p></div>`;
+ const cl=classList||[];
+ return `<div class="pan" style="margin-top:18px"><h3>Sınıflar</h3>
+  <form class="row" id="newCls" style="margin-top:0"><input id="ncTitle" placeholder="Yeni sınıf adı, ör. COD 305 Güz A" maxlength="60" required style="flex:1 1 220px"><input id="ncId" placeholder="kimlik (otomatik)" maxlength="40" style="flex:0 1 180px"><button type="submit">Sınıf ekle</button></form>
+  <div class="row"><button class="ghost" id="allCsv">Tüm öğrencileri indir (CSV)</button><button class="ghost" id="allAn">Tüm analizleri indir (CSV)</button></div>
+  <div class="tblw"><table class="tbl"><thead><tr><th>Sınıf</th><th>Kimlik</th><th>Öğrenci</th><th>Tamamlayan</th><th>Son etkinlik</th><th></th></tr></thead><tbody>
+  ${cl.length?cl.map(c=>`<tr${c.id===CLASS?' style="background:color-mix(in srgb,var(--y),transparent 80%)"':''}><td><b>${esc(c.title||c.id)}</b>${c.registered?'':' <span class="pill">kayıtsız</span>'}${c.id===CLASS?' <span class="pill in">açık</span>':''}</td><td>${esc(c.id)}</td><td>${c.students}</td><td>${c.done}</td><td>${ago(Number(c.last_update)||0)}</td>
+   <td><div class="row" style="margin:0;flex-wrap:nowrap;gap:6px">${c.id===CLASS?'':`<a class="btn ghost" href="${esc(teacherLink(c.id))}">Aç</a>`}<button class="ghost" data-act="link" data-id="${esc(c.id)}">Öğrenci linki</button><button class="ghost" data-act="csv" data-id="${esc(c.id)}">CSV</button><button class="ghost" data-act="an" data-id="${esc(c.id)}">Analiz</button><button class="ghost" data-act="del" data-id="${esc(c.id)}">Sil</button></div></td></tr>`).join(''):`<tr><td colspan="6" class="mut">${classList?'Henüz sınıf yok.':'Yükleniyor…'}</td></tr>`}
+  </tbody></table></div></div>`;
+}
+function bindClasses(){
+ if(!isAdmin)return;
+ const f=$('#newCls');if(!f)return;
+ $('#ncTitle').oninput=()=>{if(!$('#ncId').dataset.edited)$('#ncId').value=slug($('#ncTitle').value)};
+ $('#ncId').oninput=()=>{$('#ncId').dataset.edited=1};
+ f.onsubmit=e=>{e.preventDefault();const title=$('#ncTitle').value.trim(),id=slug($('#ncId').value||title);if(!id){toast('Geçerli bir kimlik gir');return}
+  busy(async()=>{const r=await db.rpc('atlas_save_class',{p_id:id,p_title:title});if(r.error)throw r.error;toast(`"${title}" eklendi`);await loadClasses(true)})};
+ $('#allCsv').onclick=()=>busy(async()=>{const ls=await fetchRows();ls.sort((a,b)=>a.cls.localeCompare(b.cls)||a.joined-b.joined);dl(`atlas-tum-ogrenciler-${day()}.csv`,studentRows(ls,true))});
+ $('#allAn').onclick=()=>busy(async()=>{const ls=await fetchRows(),by={};ls.forEach(s=>(by[s.cls]=by[s.cls]||[]).push(s));
+  const out=[];Object.keys(by).sort().forEach(k=>{out.push(...analysisRows(by[k],k),[],[])});dl(`atlas-tum-analizler-${day()}.csv`,out)});
+ document.querySelectorAll('#tpClasses [data-act]').forEach(b=>b.onclick=()=>{const id=b.dataset.id,act=b.dataset.act;
+  if(act==='link')navigator.clipboard.writeText(studentLink(id)).then(()=>toast('Öğrenci linki kopyalandı: '+studentLink(id)),()=>window.prompt('Öğrenci linki:',studentLink(id)));
+  if(act==='csv')busy(async()=>dl(`atlas-${id}-ogrenciler-${day()}.csv`,studentRows(await fetchRows(id),false)));
+  if(act==='an')busy(async()=>dl(`atlas-${id}-analiz-${day()}.csv`,analysisRows(await fetchRows(id),id)));
+  if(act==='del'){if(!window.confirm(`"${id}" sınıfı ve içindeki tüm öğrenci cevapları kalıcı olarak silinecek. Önce CSV almanız önerilir. Devam edilsin mi?`))return;
+   busy(async()=>{const r=await db.rpc('atlas_delete_class',{p_id:id});if(r.error)throw r.error;toast('Sınıf silindi');if(id===CLASS){students={};soon()}await loadClasses(true)})}});
+}
+
 /* ---------- eğitmen paneli (yalnızca doğrulanmış eğitmen) ---------- */
 function renderPanel(){
- if(!isTeacher){$('#tpBody').innerHTML='';return}
+ if(!isTeacher){$('#tpBody').innerHTML='';$('#tpClasses').innerHTML='';return}
+ $('#tpTitle').textContent='Eğitmen paneli · '+(classInfo?.title||(CLASS==='cod305'?'COD 305':CLASS));
+ renderClasses();
  const ls=Object.values(students).filter(Boolean).sort((a,b)=>a.joined-b.joined),live=liveMap();
  const st=s=>live[s.uid]?['on','çevrimiçi']:inRoom(s)?['in','sırada']:['','çıktı'];
  const nOn=ls.filter(s=>live[s.uid]).length,nIn=ls.filter(inRoom).length,nDone=ls.filter(s=>s.done).length;
@@ -746,24 +824,24 @@ const SAMPLE=(()=>{let x=7;const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
 
 /* ---------- olaylar ---------- */
 $('#sampleBtn').onclick=()=>{useSample=!useSample;renderAll()};
-$('#csvBtn').onclick=()=>{if(!isTeacher)return;const ls=Object.values(students).filter(s=>Array.isArray(s.answers));const head=['ad','tamamladi',...Q.map((_,i)=>'S'+(i+1)),...DIMS.map(d=>d.en)];
- const rows=ls.map(s=>{const sc=score(s.answers);return[s.name,s.done?1:0,...s.answers.map(a=>a==null?'':L[a]),...DIMS.map(d=>sc[d.k])]});
- const csv=[head,...rows].map(r=>r.map(v=>/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\n');
- navigator.clipboard.writeText(csv).then(()=>toast(`${ls.length} satır kopyalandı`),()=>toast('Kopyalanamadı'))};
+const curRows=()=>Object.values(students).filter(s=>s&&Array.isArray(s.answers)).sort((a,b)=>a.joined-b.joined);
+$('#csvBtn').onclick=()=>{if(!isTeacher)return;dl(`atlas-${CLASS}-ogrenciler-${day()}.csv`,studentRows(curRows(),false))};
+$('#anBtn').onclick=()=>{if(!isTeacher)return;dl(`atlas-${CLASS}-analiz-${day()}.csv`,analysisRows(curRows(),CLASS))};
+$('#linkBtn').onclick=()=>{const u=studentLink(CLASS);navigator.clipboard.writeText(u).then(()=>toast('Öğrenci linki kopyalandı: '+u),()=>window.prompt('Öğrenci linki:',u))};
 $('#clearBtn').onclick=async()=>{
- if(!db||!isTeacher||useSample){toast('Sıfırlamak için yetkili eğitmen olarak canlı sınıfı aç.');return}
- if(!window.confirm('Bu sınıftaki tüm öğrenci cevapları ve karakterleri kalıcı olarak silinecek. Önce CSV yedeği almanız önerilir. Devam edilsin mi?'))return;
- const b=$('#clearBtn');b.disabled=true;b.textContent='Sıfırlanıyor…';
+ if(!db||!isTeacher||useSample){toast('Temizlemek için yetkili eğitmen olarak canlı sınıfı aç.');return}
+ if(!window.confirm('Bu sınıftaki tüm öğrenci cevapları ve karakterleri kalıcı olarak silinecek (sınıf listede kalır). Önce CSV almanız önerilir. Devam edilsin mi?'))return;
+ const b=$('#clearBtn');b.disabled=true;b.textContent='Temizleniyor…';
  try{
-  const {error}=await db.rpc('reset_class',{p_class:CLASS});
+  const {error}=isAdmin?await db.rpc('atlas_clear_class',{p_id:CLASS}):await db.rpc('reset_class',{p_class:CLASS});
   if(error)throw error;
-  const {data,error:verifyError}=await db.rpc('teacher_rows',{p_class:CLASS});
+  const {data,error:verifyError}=isAdmin?await db.rpc('atlas_class_rows',{p_class:CLASS}):await db.rpc('teacher_rows',{p_class:CLASS});
   if(verifyError)throw verifyError;
   if(!Array.isArray(data)||data.length!==0)throw new Error('Sınıf kayıtları hâlâ mevcut veya doğrulanamadı. Supabase reset_class fonksiyonunu kontrol edin.');
   students={};summary=null;me=null;pend=null;lsSet(null);track();renderAll();
-  toast('Sınıf sıfırlandı.');soon();
- }catch(e){console.warn(e);window.alert('Sıfırlama doğrulanamadı: '+(e.message||String(e)));}
- finally{b.disabled=false;b.textContent='Sınıfı sıfırla';}
+  toast('Sınıfın cevapları temizlendi.');soon();loadClasses(true);
+ }catch(e){console.warn(e);window.alert('Temizleme doğrulanamadı: '+(e.message||String(e)));}
+ finally{b.disabled=false;b.textContent='Cevapları temizle';}
 };
 addEventListener('hashchange',route);
 
@@ -795,9 +873,15 @@ async function start(){
   if(me&&me.uid!==uid)me.uid=uid;
  }catch(e){console.warn(e);db=null;return localMode('Ortak sınıfa bağlanılamadı: '+(e.message||e))}
  // eğitmen: ?ogretmen=ANAHTAR ile açıldıysa anahtar sunucuda doğrulanır, bu anonim oturum eğitmen olur
- if(teacherKey){const{error}=await db.rpc('claim_teacher',{p_class:CLASS,p_key:teacherKey});
-  isTeacher=!error;canEdit=isTeacher;if(error){console.warn(error);toast('Eğitmen anahtarı geçersiz')}
+ if(teacherKey){
+  // önce çoklu sınıf yönetimi (tüm sınıflar), sonra bu sınıfın eski eğitmen kontrolü
+  const a=await db.rpc('atlas_admin_login',{p_key:teacherKey});isAdmin=!a.error;if(a.error)console.warn(a.error);
+  const{error}=await db.rpc('claim_teacher',{p_class:CLASS,p_key:teacherKey});
+  isTeacher=isAdmin||!error;canEdit=isTeacher;if(error)console.warn(error);if(!isTeacher)toast('Eğitmen anahtarı geçersiz');
   if(isTeacher&&!location.hash)location.hash='#panel';route()}
+ // sınıf var mı (eğitmen silmiş ya da link hatalı olabilir); tablo henüz kurulmadıysa kontrol atlanır
+ {const r=await db.from('atlas_classes').select('id,title').eq('id',CLASS).maybeSingle();
+  if(!r.error){classInfo=r.data;classMissing=!r.data}}
  // canlı sınıf: kim çevrimiçi (presence) + kayıt değişiklikleri (postgres_changes)
  chan=db.channel('sinif-'+CLASS,{config:{presence:{key:uid}}});
  chan.on('presence',{event:'sync'},()=>{const st=chan.presenceState(),o={};
