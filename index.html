@@ -812,7 +812,8 @@ function flyItem(p){
  const sr=view==='oyun'?rectOf(seatEl(p.from)):null;
  let [sx,sy]=sr?clampPt(sr.left+sr.width/2,sr.top+sr.height*.35):[innerWidth*(.2+Math.random()*.6),innerHeight+30];
  const e=document.createElement('span');e.className='fly';e.innerHTML=ico(it);e.setAttribute('aria-hidden','true');document.body.append(e);
- const done=()=>{sfx(i);if(tEl&&onScreen(rectOf(tEl))){tEl.classList.remove('hit');void tEl.offsetWidth;tEl.classList.add('hit')}};
+ sfx(i); // ses atıldığı anda çalar
+ const done=()=>{if(tEl&&onScreen(rectOf(tEl))){tEl.classList.remove('hit');void tEl.offsetWidth;tEl.classList.add('hit')}};
  if(forMe&&Date.now()-lastBubble>1500){lastBubble=Date.now();const who=students[p.from]?.name||'Bir arkadaşın';toast(`${who} sana ${itName(it)} attı!`)}
  if(reduceMotion){e.style.transform=`translate(${tx}px,${ty}px)`;done();e.animate([{opacity:0},{opacity:1},{opacity:0}],{duration:900}).onfinish=()=>e.remove();return}
  const dx=(Math.random()-.5)*50,peak=Math.min(sy,ty)-70-Math.random()*50,dur=1500;
@@ -828,7 +829,7 @@ $('#seats').addEventListener('click',e=>{const s=e.target.closest('.seat.tgt');i
 $('#seats').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('tgt')){e.preventDefault();throwAt(e.target.dataset.uid)}});
 $('#items').addEventListener('click',e=>{const b=e.target.closest('.it');if(!b)return;
  if(b.id==='sndB'){const on=!sndOn();try{localStorage.setItem('ca-snd',on?'1':'0')}catch(_){};if(on)ac();renderItems();return}
- item=+b.dataset.i;sfx(item);renderSeats()});
+ item=+b.dataset.i;renderSeats()});
 
 function liveMap(){return online}
 function list(){
@@ -1088,7 +1089,7 @@ function localMode(msg){
  dbReady=true;renderAll();tryJoin();if(msg)toast(msg);
 }
 /* ---------- yeni sürüm denetimi: GitHub sayfayı 10 dk önbellekte tutar; yeni sürüm çıkınca sayfa kendini yeniler ---------- */
-const BUILD='2026-12-21-ses2';
+const BUILD='2026-12-21-ses3';
 async function checkBuild(){
  try{const t=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');
   const m=t.match(/const BUILD='([^']+)'/);if(!m||m[1]===BUILD)return;
