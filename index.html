@@ -86,6 +86,7 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
 .me .big{background:linear-gradient(var(--bg),color-mix(in srgb,var(--floor),transparent 40%));border-radius:12px;padding:8px}
 .me .big svg{width:min(100%,260px);margin:0 auto;height:auto}
 .me .nm{font-family:"Pixelify Sans";font-size:22px;margin-top:8px}
+.me #outB{margin-top:12px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px}
 .chip{font-size:13px;font-weight:800;padding:3px 9px;border-radius:999px;border:2px solid var(--line);color:var(--mut)}
 .chip.on{color:#2a170c;border-color:transparent}
@@ -171,6 +172,7 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
  /* oyunda karakter kartı yatay ve küçük: soru ekranın üstünde kalır */
  .me{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 12px;text-align:left;align-items:center;padding:12px}
  .me .big{grid-row:span 3;padding:4px}.me .big svg{width:88px}
+ .me #outB{grid-column:1/-1;justify-self:start;margin-top:4px!important;min-height:40px;padding:6px 14px}
  .me .nm{margin-top:0;font-size:19px}.me .chips{justify-content:flex-start;margin-top:0}.me>p{margin-top:0!important}
  .chip{font-size:12px;padding:2px 7px}
  .seats{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:18px 10px}
@@ -243,6 +245,7 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
       <div class="nm" id="meNm">Yeni öğrenci</div>
       <div class="chips" id="meChips"></div>
       <p class="sm mut" style="margin-top:10px">Aksesuar 3 puanda belirir, 6 puanda parlar.</p>
+      <button class="ghost" id="outB" hidden>Sınıftan çık</button>
     </aside>
     <div>
       <div class="boardw"><div class="board" id="board" aria-live="polite"></div></div>
@@ -501,7 +504,22 @@ function goAway(){if(away||!me||isTeacher)return;away=true;track();renderAll();t
 function comeBack(){away=false;lastAct=Date.now();track();soon();renderAll()}
 setInterval(()=>{if(!away&&me&&!isTeacher&&Date.now()-lastAct>IDLE)goAway()},30000);
 // sırada görünür mü: çevrimiçi (sekme açık ve aktif) ya da son işlemi 30 dk içinde
-const inRoom=s=>{if(me&&s.uid===me.uid)return !away;return !!online[s.uid]||Date.now()-(s.updated||0)<IDLE};
+// gone: "Sınıftan çık" diyenler; açık sayfalarda sıraları hemen boşalır (yeni açılan sayfalarda en geç 30 dk)
+const gone=new Set();
+const inRoom=s=>{if(me&&s.uid===me.uid)return !away;if(online[s.uid])return true;if(gone.has(s.uid))return false;return Date.now()-(s.updated||0)<IDLE};
+
+/* ---------- çıkış: cevaplar sunucuda kalır, bu cihazdaki kimlik silinir (ortak bilgisayarda sıradaki öğrenci yeni katılır) ---------- */
+async function logout(){
+ if(!me)return;
+ if(!window.confirm('Sınıftan çıkılsın mı?\n\nCevapların kaydedildi ve eğitmende kalır. Bu cihazdan yeniden girersen yeni bir öğrenci olarak katılırsın.'))return;
+ const b=$('#outB');b.disabled=true;b.textContent='Çıkılıyor…';
+ try{await saveQueue}catch(e){}
+ try{if(chan){chan.send({type:'broadcast',event:'left',payload:{uid}});await chan.untrack()}}catch(e){}
+ lsSet(null);me=null;pend=null;onServer=false;away=false;
+ if(db){try{await db.auth.signOut({scope:'local'})}catch(e){console.warn(e)}
+  location.hash='#ana';location.reload();return}
+ b.disabled=false;b.textContent='Sınıftan çık';toast('Sınıftan çıktın.');renderAll();
+}
 const ago=t=>{if(!t)return'—';const m=Math.round((Date.now()-t)/60000);return m<1?'az önce':m<60?`${m} dk önce`:m<1440?`${Math.round(m/60)} sa önce`:`${Math.round(m/1440)} gün önce`};
 
 let saveQueue=Promise.resolve();
@@ -595,6 +613,7 @@ function renderMe(){
  if(popNext){popNext=false;$('#meAv svg').classList.add('pop')}
  $('#meNm').textContent=me?me.name:'Yeni öğrenci';
  $('#meChips').innerHTML=chips(sc);
+ $('#outB').hidden=!me;
 }
 
 function renderBoard(){
@@ -823,6 +842,7 @@ const SAMPLE=(()=>{let x=7;const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
   return{uid:'s'+k,name:n,joined:k,answers:part?ans.map((a,i)=>i<6?a:null):ans,step:part?6:N,done:!part}})})();
 
 /* ---------- olaylar ---------- */
+$('#outB').onclick=logout;
 $('#sampleBtn').onclick=()=>{useSample=!useSample;renderAll()};
 const curRows=()=>Object.values(students).filter(s=>s&&Array.isArray(s.answers)).sort((a,b)=>a.joined-b.joined);
 $('#csvBtn').onclick=()=>{if(!isTeacher)return;dl(`atlas-${CLASS}-ogrenciler-${day()}.csv`,studentRows(curRows(),false))};
@@ -884,6 +904,7 @@ async function start(){
   if(!r.error){classInfo=r.data;classMissing=!r.data}}
  // canlı sınıf: kim çevrimiçi (presence) + kayıt değişiklikleri (postgres_changes)
  chan=db.channel('sinif-'+CLASS,{config:{presence:{key:uid}}});
+ chan.on('broadcast',{event:'left'},({payload})=>{if(payload?.uid){gone.add(String(payload.uid));renderRemote()}});
  chan.on('presence',{event:'sync'},()=>{const st=chan.presenceState(),o={};
     for(const[k,arr]of Object.entries(st)){const p=arr[arr.length-1]||{};o[k]={q:Number(p.q),done:!!p.done}}
     online=o;renderRemote()})
