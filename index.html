@@ -56,6 +56,19 @@ input{font:16px Nunito,system-ui,sans-serif;min-height:44px;padding:8px 12px;bor
 .scene .fl{position:absolute;left:0;right:0;bottom:0;height:30%;background:repeating-linear-gradient(90deg,var(--floor) 0 46px,color-mix(in srgb,var(--floor),#000 8%) 46px 48px)}
 .scene .crew{position:absolute;left:4%;right:4%;bottom:6%;display:flex;justify-content:space-around;align-items:flex-end}
 .scene .crew svg{width:28%;height:auto}
+/* AI nesnesi atma */
+.items{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 14px;padding:8px 10px;background:var(--card);border:2px solid var(--ink);border-radius:12px}
+.items[hidden]{display:none}
+.items .it{min-height:40px;min-width:40px;padding:4px 6px;font-size:22px;line-height:1;background:transparent;box-shadow:none;border:2px solid transparent;border-radius:10px;justify-content:center}
+.items .it.on{background:var(--y);border-color:var(--ink);box-shadow:0 2px 0 var(--ink)}
+.items .hint{margin-left:auto}
+.seat.tgt{cursor:pointer;border-radius:10px}
+.seat.tgt:hover svg{transform:translateY(-3px)}
+.seat.tgt:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+.fly{position:fixed;left:0;top:0;z-index:45;font-size:30px;line-height:1;margin:-15px 0 0 -15px;pointer-events:none;will-change:transform}
+.hit{animation:hit .45s}
+@keyframes hit{0%,100%{transform:none}25%{transform:rotate(-7deg) scale(1.06)}60%{transform:rotate(6deg) scale(1.04)}}
+@media (prefers-reduced-motion:reduce){.hit{animation:none}.seat.tgt:hover svg{transform:none}}
 /* QR ile katılım */
 /* sahne etiketleri: her biri kendi karakterinin altında, üçte birlik alanda ortalanır; birbirinin üstüne binmez */
 .scene .tag{left:auto!important;right:auto!important;width:28%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -178,7 +191,7 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
 @media (prefers-reduced-motion:reduce){.pop{animation:none}}
 @media(max-width:900px){.hero .in,.game,.an{grid-template-columns:minmax(0,1fr)}.steps,.dims{grid-template-columns:repeat(2,minmax(0,1fr))}.step::after{display:none}.me{position:static}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ref{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:640px){
- .qrjoin{display:none}/* telefondaki öğrencinin kendi ekranındaki QR'a ihtiyacı yok */
+ .qrjoin{padding:10px;gap:10px}.qrbox svg{width:92px;height:92px}.qrjoin .px{font-size:17px}
  /* mobil: üst menü tek satır, bağlantılar yatay kaydırılır; böylece yapışkan menü içeriğin üstünü kapatmaz */
  .nav{flex-wrap:nowrap;gap:4px;padding:6px 10px;overflow-x:auto;scrollbar-width:none}
  .nav::-webkit-scrollbar{display:none}
@@ -219,7 +232,7 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
       <div class="cta"><a class="btn" href="#oyun">Oyuna başla</a><a class="btn ghost" href="#analiz">Sınıf analizini gör</a></div>
       <div class="qrjoin" id="qrJoin" hidden>
         <button class="qrbox" id="qrHome" title="Büyüt" aria-label="QR kodu büyüt"></button>
-        <div><b class="px">Telefonla katıl</b><p class="sm">Kamerayı QR koda tut, açılan sayfada takma adını yaz.</p><p class="sm qrurl" id="qrHomeUrl"></p></div>
+        <div><b class="px">Telefonla katıl</b><p class="sm">Kamerayı QR koda tut, sınıfını seç ve takma adınla katıl.</p><p class="sm qrurl" id="qrHomeUrl"></p></div>
       </div>
     </div>
     <div class="scene" aria-label="Sınıf sahnesi: tahta önünde değişen üç karakter">
@@ -272,6 +285,7 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
   </div>
   <div class="room">
     <div class="roomh"><h2>Sınıf</h2><span class="sm" id="roomInfo"></span></div>
+    <div class="items" id="items" role="toolbar" aria-label="Arkadaşına atılacak AI nesnesi" hidden></div>
     <div class="seats" id="seats"></div>
   </div>
 </div></section>
@@ -505,7 +519,8 @@ const CFG=window.ATLAS_SUPABASE||{};
 const slug=v=>String(v||'').toLocaleLowerCase('tr').replace(/ı/g,'i').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
 const CLASS=slug(new URLSearchParams(location.search).get('sinif'))||slug(CFG.sinif)||'cod305';
 let chan=null,online={},teacherKey='',firstLoad=true,rtTimer=null,isTeacher=false,summary=null;
-let isAdmin=false,classInfo=null,classMissing=false,classList=null; // isAdmin: çoklu sınıf yönetimi (supabase-sinif-yonetimi.sql)
+let isAdmin=false,classInfo=null,classMissing=false,classList=null,classClosed=false,openClasses=[];
+const hasClassParam=new URLSearchParams(location.search).has('sinif'); // isAdmin: çoklu sınıf yönetimi (supabase-sinif-yonetimi.sql)
 // başkalarının kaydı yalnızca avatar + ilerleme taşır (cevap yok); kendi kaydım ve örnek sınıf cevap taşır
 const sco=s=>s.answers?score(s.answers):s.scores;
 const prog=s=>s.answers?cnt(s.answers):s.answered;
@@ -643,16 +658,21 @@ function renderBoard(){
   <h2>Sınıftan çıktın</h2><p class="note">30 dakika boyunca işlem yapmadığın için sıran boşaltıldı. Cevapların kaydedildi; döndüğünde aynı karakterle kaldığın yerden devam edersin.</p>
   <div class="row"><button id="backB">Sınıfa dön</button></div>`;
   $('#backB').onclick=comeBack;return}
- if(!me&&classMissing&&!isTeacher){b.innerHTML=`<div class="ph"><span>Classroom Atlas</span><span>${esc(CLASS)}</span></div>
-  <h2>Bu sınıf bulunamadı</h2><p class="note">Sınıf kapatılmış ya da link hatalı olabilir. Eğitmeninden güncel linki iste.</p>`;return}
+ // sınıf seçimi: sınıf yok/kapalıysa ya da ana linkten gelinip birden çok açık sınıf varsa
+ if(!me&&!isTeacher&&db&&(classMissing||classClosed||(!hasClassParam&&openClasses.length>1))){
+  const head=classMissing?'Bu sınıf bulunamadı':classClosed?'Bu sınıf şu an kapalı':'Sınıfını seç';
+  const note=openClasses.length?(classMissing||classClosed?'Aşağıdaki açık sınıflardan birini seçebilirsin.':'Eğitmeninin açtığı sınıflardan kendi sınıfını seç.'):'Şu an açık bir sınıf yok. Eğitmeninden güncel linki iste.';
+  b.innerHTML=`<div class="ph"><span>Classroom Atlas</span><span>${N} senaryo · yaklaşık 6 dakika</span></div>
+  <h2>${head}</h2><p class="note">${note}</p>
+  <div class="pick">${openClasses.map(c=>`<a class="btn ghost" href="${esc(studentLink(c.id))}#oyun">${esc(c.title||c.id)}</a>`).join('')}</div>`;return}
  if(!me){
   const label=pendingJoin?'Sınıfa bağlanıyor…':'Sıramı al';
   // form zaten ekrandaysa yeniden çizme: yazılan takma ad ve klavye odağı kaybolmasın
-  if($('#joinF')){const jb=$('#joinB');jb.textContent=label;jb.disabled=!!pendingJoin;return}
-  b.innerHTML=`<div class="ph"><span>Classroom Atlas · ${esc(classInfo?.title||(CLASS==='cod305'?'COD 305':CLASS))}</span><span>${N} senaryo · yaklaşık 6 dakika</span></div>
+  if($('#joinF')){const jb=$('#joinB');jb.textContent=label;jb.disabled=!!pendingJoin;$('#joinCls').textContent='Classroom Atlas · '+classTitle();return}
+  b.innerHTML=`<div class="ph"><span id="joinCls">Classroom Atlas · ${esc(classTitle())}</span><span>${N} senaryo · yaklaşık 6 dakika</span></div>
   <h2>Sınıfa katıl</h2><p class="note">Doğru ya da yanlış cevap yok. Bir takma ad seç; sınıfta yalnızca bu ad ve karakterin görünür, cevapların notlandırmada kullanılmaz.</p>
   <form class="join" id="joinF"><label for="nick">Takma ad</label><input id="nick" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="ör. Mavi Kalem" required value="${esc(nickDraft)}">
-  <div class="row" style="margin-top:0"><button type="submit" id="joinB" ${pendingJoin?'disabled':''}>${label}</button></div></form>`;
+  <div class="row" style="margin-top:0"><button type="submit" id="joinB" ${pendingJoin?'disabled':''}>${label}</button>${openClasses.length>1?`<a class="sm" href="${esc(baseURL())}#oyun" style="color:var(--chalk)">Başka bir sınıf seç</a>`:''}</div></form>`;
   $('#nick').oninput=e=>{nickDraft=e.target.value};
   $('#joinF').onsubmit=e=>{e.preventDefault();const n=$('#nick').value.trim().slice(0,24);if(!n)return;$('#nick').blur();pendingJoin=n;tryJoin();renderBoard()};
   return}
@@ -679,6 +699,48 @@ function renderBoard(){
  $('#nextB').onclick=()=>{pend=null;if(i===N-1){me.step=N;me.done=cnt(me.answers)===N;if(!me.done){me.step=me.answers.findIndex(x=>x==null)}}else me.step=i+1;save()};
 }
 
+/* ---------- eğlencelik: sınıf arkadaşına AI nesnesi at (yalnızca görsel, hiçbir yere kaydedilmez) ---------- */
+const ITEMS=[['🤖','Robot'],['💡','Fikir'],['✨','Parıltı'],['🧠','Beyin'],['🎨','Palet'],['⚡','Prompt'],['💬','Sohbet'],['🖼️','Görsel']];
+let item=0,lastThrow=0;
+const canThrow=()=>!!(chan&&me&&!away&&!useSample);
+const seatEl=id=>[...document.querySelectorAll('#seats .seat[data-uid]')].find(e=>e.dataset.uid===id);
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function renderItems(){
+ const bar=$('#items');if(!bar)return;bar.hidden=!canThrow();if(bar.hidden)return;
+ bar.innerHTML=`<span class="sm">At:</span>${ITEMS.map(([e,n],i)=>`<button class="it ${i===item?'on':''}" data-i="${i}" aria-pressed="${i===item}" title="${n}" aria-label="${n}">${e}</button>`).join('')}<span class="sm mut hint">Bir arkadaşının karakterine tıkla</span>`;
+}
+function throwAt(to){
+ if(!canThrow()||!to||to===uid)return;const now=Date.now();if(now-lastThrow<300)return;lastThrow=now;
+ const p={from:uid,to,i:item};
+ try{chan.send({type:'broadcast',event:'throw',payload:p})}catch(e){}
+ flyItem(p);
+}
+function flyItem(p){
+ if(!p||typeof p.to!=='string'||view!=='oyun')return;
+ if(document.querySelectorAll('.fly').length>40)return; // aşırı yağmuru sınırla
+ const it=ITEMS[(p.i|0)]||ITEMS[0];
+ const ts=[];const st=seatEl(p.to);if(st)ts.push(st.querySelector('svg')||st);
+ if(p.to===uid&&$('#meAv'))ts.push($('#meAv'));
+ ts.forEach((t,k)=>{
+  const r=t.getBoundingClientRect();if(!r.width||r.bottom<0||r.top>innerHeight)return;
+  const src=k===0&&typeof p.from==='string'?seatEl(p.from):null,sr=src?(src.querySelector('svg')||src).getBoundingClientRect():null;
+  const tx=r.left+r.width/2,ty=r.top+r.height*.35,sx=sr?sr.left+sr.width/2:tx,sy=sr?sr.top+sr.height*.35:ty+60;
+  const e=document.createElement('span');e.className='fly';e.textContent=it[0];e.setAttribute('aria-hidden','true');document.body.append(e);
+  if(reduceMotion){e.style.transform=`translate(${tx}px,${ty}px)`;e.animate([{opacity:0},{opacity:1},{opacity:0}],{duration:900}).onfinish=()=>e.remove();return}
+  const dx=(Math.random()-.5)*50,peak=Math.min(sy,ty)-60-Math.random()*40;
+  e.animate([
+   {transform:`translate(${sx}px,${sy}px) scale(.5) rotate(0deg)`,opacity:.9},
+   {transform:`translate(${(sx+tx)/2}px,${peak}px) scale(1.1) rotate(${dx>0?180:-180}deg)`,opacity:1,offset:.4},
+   {transform:`translate(${tx}px,${ty}px) scale(1.35) rotate(${dx>0?360:-360}deg)`,opacity:1,offset:.62},
+   {transform:`translate(${tx+dx}px,${ty-80}px) scale(.8) rotate(${dx>0?380:-380}deg)`,opacity:0}],
+   {duration:src?1500:1100,easing:'cubic-bezier(.3,.7,.4,1)'}).onfinish=()=>e.remove();
+  setTimeout(()=>{t.classList.remove('hit');void t.offsetWidth;t.classList.add('hit')},src?900:600);
+ });
+}
+$('#seats').addEventListener('click',e=>{const s=e.target.closest('.seat.tgt');if(s)throwAt(s.dataset.uid)});
+$('#seats').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList?.contains('tgt')){e.preventDefault();throwAt(e.target.dataset.uid)}});
+$('#items').addEventListener('click',e=>{const b=e.target.closest('.it');if(!b)return;item=+b.dataset.i;renderSeats()});
+
 function liveMap(){return online}
 function list(){
  if(useSample)return SAMPLE;
@@ -693,8 +755,10 @@ function renderSeats(){
   const on=!!live[s.uid],q=on&&Number.isFinite(+live[s.uid].q)?Math.min(N,+live[s.uid].q):s.step;
   const n=prog(s),isMe=me&&s.uid===me.uid;
   const st=s.done?'bitti':on?`${Math.min(q+1,N)}. soruda`:`${n}/${N}`;
-  h+=`<div class="seat ${isMe?'mine':''} ${on?'on':''}"><span class="st">${on&&!s.done?'● ':''}${st}</span>${av(sco(s),{label:s.name})}<div class="desk"><span class="n">${esc(s.name)}${isMe?' (sen)':''}</span><div class="bar"><i style="width:${n/N*100}%"></i></div></div></div>`}
+  const tgt=canThrow()&&!isMe;
+  h+=`<div class="seat ${isMe?'mine':''} ${on?'on':''} ${tgt?'tgt':''}" data-uid="${esc(s.uid)}"${tgt?` role="button" tabindex="0" aria-label="${esc(s.name)} kişisine ${ITEMS[item][1].toLowerCase()} at" title="${esc(s.name)} kişisine ${ITEMS[item][0]} at"`:''}><span class="st">${on&&!s.done?'● ':''}${st}</span>${av(sco(s),{label:s.name})}<div class="desk"><span class="n">${esc(s.name)}${isMe?' (sen)':''}</span><div class="bar"><i style="width:${n/N*100}%"></i></div></div></div>`}
  $('#seats').innerHTML=h;
+ renderItems();
  const solving=ls.filter(s=>live[s.uid]&&!s.done).length;
  $('#roomInfo').textContent=db&&!me&&!isTeacher?'Sınıf arkadaşlarını görmek için takma adınla katıl':db?`${ls.length} öğrenci · ${solving} kişi şu an çözüyor · ${ls.filter(s=>s.done).length} tamamladı`:'Bağlantı yok: yalnız bu cihazda çalışıyor';
 }
@@ -732,7 +796,7 @@ function renderAnalysis(){
  const s=[...A.ten].sort((a,b)=>b.c-a.c),hi=s[0],lo=s[s.length-1];
  const lc=t=>t.startsWith('AI')?t:t.toLocaleLowerCase('tr'); // "AI’ya" büyük harfle kalsın
  $('#anTitle').textContent=`Sınıfın ${hi.c}/${A.n}’i ${lc(hi.d.tr)} eğiliminde; ${lc(lo.d.tr)} eğilimi ${lo.c}/${A.n}`;
- $('#anSub').textContent=useSample?'Örnek veri: 24 öğrencilik temsili sınıf, gerçek katılımcı verisi değildir.':`Canlı veri · ${A.n} öğrencinin cevaplarından · eğilim = o boyutta en az 3 puan (aksesuar görünür).`;
+ $('#anSub').textContent=useSample?'Örnek veri: 24 öğrencilik temsili sınıf, gerçek katılımcı verisi değildir.':`Sınıf: ${classTitle()} · canlı veri · ${A.n} öğrencinin cevaplarından · eğilim = o boyutta en az 3 puan (aksesuar görünür).`;
  const solving=useSample?0:ls.filter(x=>live[x.uid]&&!x.done).length;
  const op=opportunities(A);
  $('#anBody').innerHTML=`
@@ -776,7 +840,7 @@ function analysisRows(ls,cls){
 async function fetchRows(cls){const r=cls?await db.rpc('atlas_class_rows',{p_class:cls}):await db.rpc('atlas_all_rows');if(r.error)throw r.error;return rowsOf(r.data)}
 const busy=async(fn)=>{try{await fn()}catch(e){console.warn(e);toast('İşlem yapılamadı: '+(e.message||e))}};
 const baseURL=()=>location.origin+location.pathname;
-const studentLink=id=>baseURL()+(id==='cod305'?'':'?sinif='+encodeURIComponent(id));
+const studentLink=id=>baseURL()+'?sinif='+encodeURIComponent(id);
 const teacherLink=id=>baseURL()+'?sinif='+encodeURIComponent(id)+'&ogretmen='+encodeURIComponent(teacherKey)+'#panel';
 
 /* ---------- QR ile katılım ---------- */
@@ -784,19 +848,21 @@ const joinURL=id=>studentLink(id)+'#oyun';
 function qrSvg(text){if(!window.qrcode)return'';const q=qrcode(0,'M');q.addData(text);q.make();
  return q.createSvgTag({cellSize:4,margin:2,scalable:true,alt:'Katılım QR kodu'})}
 function renderQrHome(){
- const box=$('#qrJoin');const ok=!!window.qrcode&&!!db&&!classMissing;box.hidden=!ok;if(!ok)return;
- const u=joinURL(CLASS);if(box.dataset.u===u)return;box.dataset.u=u;
+ // ana linkten açıldıysa ana link (öğrenci açık sınıflardan seçer); sınıf linkinden açıldıysa o sınıf
+ const box=$('#qrJoin');const ok=!!window.qrcode;box.hidden=!ok;if(!ok)return;
+ const u=homeQrURL();if(box.dataset.u===u)return;box.dataset.u=u;
  $('#qrHome').innerHTML=qrSvg(u);$('#qrHomeUrl').textContent=u.replace(/^https?:\/\//,'').replace(/#oyun$/,'');
 }
-function showQR(id,title){
+const homeQrURL=()=>hasClassParam&&!classMissing?joinURL(CLASS):baseURL();
+function showQR(id,title,url){
  if(!window.qrcode){toast('QR kütüphanesi yüklenemedi');return}
- const u=joinURL(id),d=document.createElement('div');d.className='qrfull';d.setAttribute('role','dialog');d.setAttribute('aria-label','Katılım QR kodu');
+ const u=url||joinURL(id),d=document.createElement('div');d.className='qrfull';d.setAttribute('role','dialog');d.setAttribute('aria-label','Katılım QR kodu');
  d.innerHTML=`<div class="qin"><h2>${esc(title||'Sınıfa katıl')}</h2>${qrSvg(u)}<p>${esc(u.replace(/^https?:\/\//,'').replace(/#oyun$/,''))}</p><button id="qrClose">Kapat</button></div>`;
  const close=()=>{d.remove();removeEventListener('keydown',esc_)};const esc_=e=>{if(e.key==='Escape')close()};
  d.onclick=e=>{if(e.target===d)close()};document.body.append(d);$('#qrClose').onclick=close;$('#qrClose').focus();addEventListener('keydown',esc_);
 }
 const classTitle=()=>classInfo?.title||(CLASS==='cod305'?'COD 305':CLASS);
-$('#qrHome').onclick=()=>showQR(CLASS,classTitle());
+$('#qrHome').onclick=()=>{const u=homeQrURL();showQR(CLASS,u===baseURL()?'Classroom Atlas':classTitle(),u)};
 
 let classLoading=0;
 async function loadClasses(force){
@@ -818,9 +884,9 @@ function classesHTML(){
  return `<div class="pan" style="margin-top:18px"><h3>Sınıflar</h3>
   <form class="row" id="newCls" style="margin-top:0"><input id="ncTitle" placeholder="Yeni sınıf adı, ör. COD 305 Güz A" maxlength="60" required style="flex:1 1 220px"><input id="ncId" placeholder="kimlik (otomatik)" maxlength="40" style="flex:0 1 180px"><button type="submit">Sınıf ekle</button></form>
   <div class="row"><button class="ghost" id="allCsv">Tüm öğrencileri indir (CSV)</button><button class="ghost" id="allAn">Tüm analizleri indir (CSV)</button></div>
-  <div class="tblw"><table class="tbl"><thead><tr><th>Sınıf</th><th>Kimlik</th><th>Öğrenci</th><th>Tamamlayan</th><th>Son etkinlik</th><th></th></tr></thead><tbody>
-  ${cl.length?cl.map(c=>`<tr${c.id===CLASS?' style="background:color-mix(in srgb,var(--y),transparent 80%)"':''}><td><b>${esc(c.title||c.id)}</b>${c.registered?'':' <span class="pill">kayıtsız</span>'}${c.id===CLASS?' <span class="pill in">açık</span>':''}</td><td>${esc(c.id)}</td><td>${c.students}</td><td>${c.done}</td><td>${ago(Number(c.last_update)||0)}</td>
-   <td><div class="row" style="margin:0;flex-wrap:nowrap;gap:6px">${c.id===CLASS?'':`<a class="btn ghost" href="${esc(teacherLink(c.id))}">Aç</a>`}<button class="ghost" data-act="qr" data-id="${esc(c.id)}" data-t="${esc(c.title||c.id)}">QR</button><button class="ghost" data-act="link" data-id="${esc(c.id)}">Öğrenci linki</button><button class="ghost" data-act="csv" data-id="${esc(c.id)}">CSV</button><button class="ghost" data-act="an" data-id="${esc(c.id)}">Analiz</button><button class="ghost" data-act="del" data-id="${esc(c.id)}">Sil</button></div></td></tr>`).join(''):`<tr><td colspan="6" class="mut">${classList?'Henüz sınıf yok.':'Yükleniyor…'}</td></tr>`}
+  <div class="tblw"><table class="tbl"><thead><tr><th>Sınıf</th><th>Kimlik</th><th>Öğrenci</th><th>Tamamlayan</th><th>Son etkinlik</th><th>Öğrencilere</th><th></th></tr></thead><tbody>
+  ${cl.length?cl.map(c=>`<tr${c.id===CLASS?' style="background:color-mix(in srgb,var(--y),transparent 80%)"':''}><td><b>${esc(c.title||c.id)}</b>${c.registered?'':' <span class="pill">kayıtsız</span>'}${c.id===CLASS?' <span class="pill in">panelde</span>':''}</td><td>${esc(c.id)}</td><td>${c.students}</td><td>${c.done}</td><td>${ago(Number(c.last_update)||0)}</td><td><button class="${c.is_open?'':'ghost'}" data-act="open" data-id="${esc(c.id)}" data-open="${c.is_open?1:0}" title="${c.is_open?'Öğrenciler bu sınıfı seçip katılabilir. Kapatmak için tıkla.':'Öğrenciler bu sınıfı göremez. Açmak için tıkla.'}">${c.is_open?'Açık':'Kapalı'}</button></td>
+   <td><div class="row" style="margin:0;flex-wrap:nowrap;gap:6px">${c.id===CLASS?'':`<a class="btn ghost" href="${esc(teacherLink(c.id))}">Aç</a>`}<button class="ghost" data-act="qr" data-id="${esc(c.id)}" data-t="${esc(c.title||c.id)}">QR</button><button class="ghost" data-act="link" data-id="${esc(c.id)}">Öğrenci linki</button><button class="ghost" data-act="csv" data-id="${esc(c.id)}">CSV</button><button class="ghost" data-act="an" data-id="${esc(c.id)}">Analiz</button><button class="ghost" data-act="del" data-id="${esc(c.id)}">Sil</button></div></td></tr>`).join(''):`<tr><td colspan="7" class="mut">${classList?'Henüz sınıf yok.':'Yükleniyor…'}</td></tr>`}
   </tbody></table></div></div>`;
 }
 function bindClasses(){
@@ -835,6 +901,8 @@ function bindClasses(){
   const out=[];Object.keys(by).sort().forEach(k=>{out.push(...analysisRows(by[k],k),[],[])});dl(`atlas-tum-analizler-${day()}.csv`,out)});
  document.querySelectorAll('#tpClasses [data-act]').forEach(b=>b.onclick=()=>{const id=b.dataset.id,act=b.dataset.act;
   if(act==='qr')showQR(id,b.dataset.t);
+  if(act==='open')busy(async()=>{const open=b.dataset.open!=='1';const r=await db.rpc('atlas_set_open',{p_id:id,p_open:open});if(r.error)throw r.error;
+   toast(open?'Sınıf öğrencilere açıldı':'Sınıf öğrencilere kapatıldı');if(id===CLASS&&classInfo)classInfo.is_open=open;await loadClasses(true)});
   if(act==='link')navigator.clipboard.writeText(studentLink(id)).then(()=>toast('Öğrenci linki kopyalandı: '+studentLink(id)),()=>window.prompt('Öğrenci linki:',studentLink(id)));
   if(act==='csv')busy(async()=>dl(`atlas-${id}-ogrenciler-${day()}.csv`,studentRows(await fetchRows(id),false)));
   if(act==='an')busy(async()=>dl(`atlas-${id}-analiz-${day()}.csv`,analysisRows(await fetchRows(id),id)));
@@ -942,10 +1010,15 @@ async function start(){
   isTeacher=isAdmin||!error;canEdit=isTeacher;if(error)console.warn(error);if(!isTeacher)toast('Eğitmen anahtarı geçersiz');
   if(isTeacher&&!location.hash)location.hash='#panel';route()}
  // sınıf var mı (eğitmen silmiş ya da link hatalı olabilir); tablo henüz kurulmadıysa kontrol atlanır
- {const r=await db.from('atlas_classes').select('id,title').eq('id',CLASS).maybeSingle();
-  if(!r.error){classInfo=r.data;classMissing=!r.data}}
+ // sınıflar: bu sınıf var mı / açık mı, öğrencinin seçebileceği açık sınıflar
+ {let r=await db.from('atlas_classes').select('id,title,is_open');
+  if(r.error)r=await db.from('atlas_classes').select('id,title'); // is_open sütunu henüz yoksa
+  if(!r.error){const all=(r.data||[]).map(c=>({...c,is_open:c.is_open!==false}));
+   classInfo=all.find(c=>c.id===CLASS)||null;classMissing=!classInfo;classClosed=!!classInfo&&!classInfo.is_open;
+   openClasses=all.filter(c=>c.is_open).sort((a,b)=>String(a.title||a.id).localeCompare(String(b.title||b.id),'tr'))}}
  // canlı sınıf: kim çevrimiçi (presence) + kayıt değişiklikleri (postgres_changes)
  chan=db.channel('sinif-'+CLASS,{config:{presence:{key:uid}}});
+ chan.on('broadcast',{event:'throw'},({payload})=>flyItem(payload));
  chan.on('broadcast',{event:'left'},({payload})=>{if(payload?.uid){gone.add(String(payload.uid));renderRemote()}});
  chan.on('presence',{event:'sync'},()=>{const st=chan.presenceState(),o={};
     for(const[k,arr]of Object.entries(st)){const p=arr[arr.length-1]||{};o[k]={q:Number(p.q),done:!!p.done}}
