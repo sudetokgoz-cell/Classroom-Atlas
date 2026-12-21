@@ -782,7 +782,6 @@ const SFX=[
  c=>{noise(c,{d:.45,v:.12,f:900,f2:400,q:.8,type:'lowpass'});tone(c,{f:330,f2:290,t:.05,d:.3,v:.05});tone(c,{f:520,t:.42,d:.12,v:.05})},       // ☕ dökülme + fincan
  c=>{[2637,3136,2349].forEach((f,i)=>tone(c,{type:'triangle',f,t:i*.07,d:.09,v:.07}));noise(c,{t:.26,d:.3,v:.06,f:1200,f2:500,q:3})}];         // buzlu latte: buz şıngırtısı + pipet
 function sfx(i){const f=SFX[i|0];if(f)withAudio(f)}
-function whoosh(){withAudio(c=>noise(c,{d:.28,v:.05,f:500,f2:2400,q:1.2}))}
 function throwAt(to){
  if(!canThrow()||!to||to===uid)return;const now=Date.now();if(now-lastThrow<300)return;lastThrow=now;
  const p={from:uid,to,i:item};
@@ -816,7 +815,6 @@ function flyItem(p){
  const done=()=>{sfx(i);if(tEl&&onScreen(rectOf(tEl))){tEl.classList.remove('hit');void tEl.offsetWidth;tEl.classList.add('hit')}};
  if(forMe&&Date.now()-lastBubble>1500){lastBubble=Date.now();const who=students[p.from]?.name||'Bir arkadaşın';toast(`${who} sana ${itName(it)} attı!`)}
  if(reduceMotion){e.style.transform=`translate(${tx}px,${ty}px)`;done();e.animate([{opacity:0},{opacity:1},{opacity:0}],{duration:900}).onfinish=()=>e.remove();return}
- whoosh();
  const dx=(Math.random()-.5)*50,peak=Math.min(sy,ty)-70-Math.random()*50,dur=1500;
  e.animate([
   {transform:`translate(${sx}px,${sy}px) scale(.55) rotate(0deg)`,opacity:.95},
@@ -1090,7 +1088,7 @@ function localMode(msg){
  dbReady=true;renderAll();tryJoin();if(msg)toast(msg);
 }
 /* ---------- yeni sürüm denetimi: GitHub sayfayı 10 dk önbellekte tutar; yeni sürüm çıkınca sayfa kendini yeniler ---------- */
-const BUILD='2026-12-21-ses';
+const BUILD='2026-12-21-ses2';
 async function checkBuild(){
  try{const t=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');
   const m=t.match(/const BUILD='([^']+)'/);if(!m||m[1]===BUILD)return;
