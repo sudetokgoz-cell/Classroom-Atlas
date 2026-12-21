@@ -119,7 +119,7 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
 .seat .bar{height:6px;background:rgba(0,0,0,.2);border-radius:3px;overflow:hidden;margin-top:2px}
 .seat .bar i{display:block;height:100%;background:var(--y)}
 .seat .st{position:absolute;top:0;left:0;font-size:13px;font-weight:800;background:var(--card);border:2px solid var(--ink);border-radius:8px;padding:0 6px;z-index:2}
-.seat.me .desk{outline:3px solid var(--o);outline-offset:2px}
+.seat.mine .desk{outline:3px solid var(--o);outline-offset:2px}
 .seat.empty .desk{opacity:.55}
 .seat.empty .chair{position:absolute;bottom:40px;width:40px;height:44px;border:3px solid var(--deskd);border-bottom:0;border-radius:6px 6px 0 0;opacity:.5}
 .seat.on .st{background:#dff0cf;color:#24420f}
@@ -146,6 +146,14 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
 .qd ol{margin:8px 0 4px;padding-left:22px;font-size:14px}
 .ops{display:grid;gap:12px}
 .op{border-left:6px solid var(--o);padding:10px 14px;background:color-mix(in srgb,var(--y),transparent 82%);border-radius:0 12px 12px 0}
+.tblw{overflow-x:auto;margin-top:18px;background:var(--card);border:2px solid var(--line);border-radius:16px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th,.tbl td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl th{font-weight:800;position:sticky;top:0;background:var(--card)}
+.tbl td.a{text-align:center;font-family:"Pixelify Sans",sans-serif;padding:8px 4px}
+.tbl svg{width:34px;height:auto}
+.pill{display:inline-block;font-size:12px;font-weight:800;padding:1px 8px;border-radius:999px;border:2px solid var(--line)}
+.pill.on{background:#dff0cf;color:#24420f;border-color:transparent}.pill.in{background:#fbe1a0;color:#3a2418;border-color:transparent}
 .empty-st{text-align:center;padding:30px 10px}
 .empty-st svg{width:110px;margin:0 auto 10px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:800;z-index:50}
@@ -153,7 +161,24 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
 @keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.08)}100%{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.pop{animation:none}}
 @media(max-width:900px){.hero .in,.game,.an{grid-template-columns:minmax(0,1fr)}.steps,.dims{grid-template-columns:repeat(2,minmax(0,1fr))}.step::after{display:none}.me{position:static}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ref{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:520px){.dims{grid-template-columns:minmax(0,1fr)}.nav a.t{padding:10px 8px}.br{grid-template-columns:7.5em minmax(0,1fr) 3.6em}.qd summary{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){
+ /* mobil: üst menü tek satır, bağlantılar yatay kaydırılır; böylece yapışkan menü içeriğin üstünü kapatmaz */
+ .nav{flex-wrap:nowrap;gap:4px;padding:6px 10px;overflow-x:auto;scrollbar-width:none}
+ .nav::-webkit-scrollbar{display:none}
+ .logo{font-size:0;gap:0;margin-right:4px;flex:none}.logo svg{width:30px;height:32px}
+ .nav a.t{flex:none;padding:8px 10px;font-size:15px}
+ .live{flex:none;margin-left:auto;font-size:13px}.live .lw{display:none}
+ /* oyunda karakter kartı yatay ve küçük: soru ekranın üstünde kalır */
+ .me{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 12px;text-align:left;align-items:center;padding:12px}
+ .me .big{grid-row:span 3;padding:4px}.me .big svg{width:88px}
+ .me .nm{margin-top:0;font-size:19px}.me .chips{justify-content:flex-start;margin-top:0}.me>p{margin-top:0!important}
+ .chip{font-size:12px;padding:2px 7px}
+ .seats{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:18px 10px}
+ .seat .st{font-size:12px}
+ .scene .tag{font-size:11px;padding:1px 5px}
+ .scene .tag:nth-of-type(2){display:none}
+}
+@media(max-width:520px){.dims{grid-template-columns:minmax(0,1fr)}.br{grid-template-columns:7.5em minmax(0,1fr) 3.6em}.qd summary{grid-template-columns:minmax(0,1fr)}}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -163,7 +188,8 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
   <a class="t" href="#ana" data-v="ana">Ana sayfa</a>
   <a class="t" href="#oyun" data-v="oyun">Oyun</a>
   <a class="t" href="#analiz" data-v="analiz">Sınıf analizi</a>
-  <span class="live" title="Şu an bu sayfada olanlar"><span class="dot"></span><span id="liveN">1</span> çevrimiçi</span>
+  <a class="t" href="#panel" data-v="panel" id="panelLink" hidden>Eğitmen paneli</a>
+  <span class="live" title="Şu an bu sayfada olanlar"><span class="dot"></span><span id="liveN">1</span><span class="lw"> çevrimiçi</span></span>
 </header>
 
 <main>
@@ -234,10 +260,19 @@ footer .in{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
   <p class="mut" id="anSub" style="margin-top:8px"></p>
   <div class="row">
     <button class="ghost" id="sampleBtn" aria-pressed="false">Örnek sınıfla göster</button>
-    <button class="ghost" id="csvBtn">Veriyi CSV olarak kopyala</button>
-    <button class="ghost" id="clearBtn" hidden>Sınıfı sıfırla</button>
   </div>
   <div id="anBody"></div>
+</div></section>
+
+<!-- EĞİTMEN PANELİ: yalnızca ?ogretmen=ANAHTAR ile ve anahtar sunucuda doğrulanınca görünür -->
+<section class="view band" id="v-panel" hidden><div class="in">
+  <h2>Eğitmen paneli</h2>
+  <p class="mut" id="tpSub" style="margin-top:8px"></p>
+  <div class="row">
+    <button class="ghost" id="csvBtn">Veriyi CSV olarak kopyala</button>
+    <button class="ghost" id="clearBtn">Sınıfı sıfırla</button>
+  </div>
+  <div id="tpBody"></div>
 </div></section>
 </main>
 
@@ -448,27 +483,55 @@ function seatRec(r){const sc={};DIMS.forEach(d=>{const v=Number(r.scores?.[d.k])
   step:Math.max(0,Math.min(N,Number(r.step)||0)),done:!!r.done,answered:Math.max(0,Math.min(N,Number(r.answered)||0)),updated:Number(r.updated)||0}}
 const toRow=m=>({class_id:CLASS,user_id:m.uid,name:m.name,joined:m.joined,answers:m.answers,scores:score(m.answers),step:m.step,done:m.done,updated:m.updated});
 const fromRow=r=>norm({uid:r.user_id,name:r.name,joined:r.joined,answers:r.answers,step:r.step,done:r.done,updated:r.updated},r.user_id);
-function track(){if(chan&&uid)chan.track({uid,q:me?me.step:-1,done:!!me?.done}).catch(()=>{})}
+function track(){if(!chan||!uid)return;if(away){chan.untrack().catch(()=>{});return}chan.track({uid,q:me?me.step:-1,done:!!me?.done}).catch(()=>{})}
+
+/* ---------- zaman aşımı: 30 dk işlem yoksa ya da sitede değilse sıradan kalkar (cevaplar silinmez) ---------- */
+const IDLE=30*60*1000;
+let lastAct=Date.now(),away=false;
+['pointerdown','keydown','touchstart','wheel','scroll'].forEach(ev=>addEventListener(ev,()=>{if(!away)lastAct=Date.now()},{passive:true}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!away&&Date.now()-lastAct>IDLE)goAway()});
+function goAway(){if(away||!me||isTeacher)return;away=true;track();renderAll();toast('Uzun süre işlem yapmadığın için sınıftan çıktın.')}
+function comeBack(){away=false;lastAct=Date.now();track();soon();renderAll()}
+setInterval(()=>{if(!away&&me&&!isTeacher&&Date.now()-lastAct>IDLE)goAway()},30000);
+// sırada görünür mü: çevrimiçi (sekme açık ve aktif) ya da son işlemi 30 dk içinde
+const inRoom=s=>{if(me&&s.uid===me.uid)return !away;return !!online[s.uid]||Date.now()-(s.updated||0)<IDLE};
+const ago=t=>{if(!t)return'—';const m=Math.round((Date.now()-t)/60000);return m<1?'az önce':m<60?`${m} dk önce`:m<1440?`${Math.round(m/60)} sa önce`:`${Math.round(m/1440)} gün önce`};
 
 let saveQueue=Promise.resolve();
+// onServer: kaydım sunucuda doğrulandı mı; saving: süren kayıt sayısı; lastSaved: son başarılı kaydın bittiği an
+let onServer=false,saving=0,lastSaved=0;
+// katılım: bağlantı hazır değilken "Sıramı al"a basılırsa istek bekletilir ve bağlantı kurulunca kendiliğinden tamamlanır
+let pendingJoin=null,nickDraft='';
+function tryJoin(){if(!pendingJoin||!dbReady||!uid||me)return;const n=pendingJoin;pendingJoin=null;nickDraft='';
+ me={uid,name:n,joined:Date.now(),answers:blank(),step:0,done:false,updated:0};lastAct=Date.now();away=false;save()}
 async function save(){
  if(!me)return;
- const existing=!!me.updated;
  me.updated=Date.now();students[me.uid]={...me};
  lsSet(me);
  track();
  renderAll();
- if(db){const row=toRow(me);
+ if(db){saving++;
   const job=async()=>{
-  const {data,error}=existing
-   ?await db.from('students').update(row).eq('class_id',CLASS).eq('user_id',uid).select('user_id')
-   :await db.from('students').upsert(row,{onConflict:'class_id,user_id'}).select('user_id');
-  if(!error&&existing&&Array.isArray(data)&&!data.length){me=null;pend=null;lsSet(null);delete students[uid];track();renderAll();toast('Kayıt artık mevcut değil. Yeniden sınıfa katıl.');soon();return}
-  if(error){console.warn(error);toast('Cevap ortak sınıfa kaydedilemedi; bir sonraki cevapta tekrar denenecek.')}else soon()};
-  saveQueue=saveQueue.then(job,job);await saveQueue;
+   if(!me){return}
+   const row=toRow(me),existing=onServer;
+   let res;
+   for(let t=0;t<3;t++){ // zayıf mobil bağlantıda birkaç kez dene
+    res=existing
+     ?await db.from('students').update(row).eq('class_id',CLASS).eq('user_id',uid).select('user_id')
+     :await db.from('students').upsert(row,{onConflict:'class_id,user_id'}).select('user_id');
+    if(!res.error)break;
+    await new Promise(r=>setTimeout(r,800*(t+1)));
+   }
+   const{data,error}=res;
+   if(!error&&existing&&Array.isArray(data)&&!data.length){onServer=false;me=null;pend=null;lsSet(null);delete students[uid];track();renderAll();toast('Kayıt artık mevcut değil. Yeniden sınıfa katıl.');soon();return}
+   if(error){console.warn(error);toast('Cevap ortak sınıfa kaydedilemedi; bir sonraki cevapta tekrar denenecek.')}
+   else{onServer=true;lastSaved=Date.now();soon()}};
+  saveQueue=saveQueue.then(job,job);
+  try{await saveQueue}finally{saving--}
  }
 }
 async function refresh(){
+ const t0=Date.now();
  try{
   const nx={};
   if(isTeacher){ // eğitmen: bireysel cevaplar (yalnızca eğitmen anahtarıyla açılan oturum)
@@ -485,18 +548,22 @@ async function refresh(){
    if(b.data){const sm=await db.rpc('class_summary',{p_class:CLASS});summary=sm.error?null:sm.data}else summary=null;
   }
   students=nx;let mine=false;
-  if(nx[uid]){const s=nx[uid];if(!me||s.updated>(me.updated||0)){me=s;mine=true}}
-  else if(me&&(firstLoad||Date.now()-me.updated>5000)){me=null;pend=null;lsSet(null);track();mine=true}/* eğitmen sınıfı sıfırladı */
-  if(firstLoad){firstLoad=false;dbReady=true;renderAll()}
+  if(nx[uid]){onServer=true;const s=nx[uid];if(!me||s.updated>(me.updated||0)){me=s;mine=true}}
+  // kaydım sunucuda yok: yalnızca bu okuma son başarılı kayıttan sonra başladıysa ve süren kayıt yoksa (eğitmen sınıfı sıfırladı).
+  // Yeni katılan ve kaydı henüz yolda olan öğrenci böylece giriş ekranına geri atılmaz.
+  else if(me&&!saving&&(firstLoad||onServer&&lastSaved<t0)){onServer=false;me=null;pend=null;lsSet(null);track();mine=true}
+  if(firstLoad){firstLoad=false;dbReady=true;renderAll();tryJoin()}
   else if(mine)renderAll();else renderRemote();
- }catch(e){console.warn(e);if(firstLoad){firstLoad=false;dbReady=true;renderAll();toast('Ortak sınıfa bağlanılamadı')}}
+ }catch(e){console.warn(e);if(firstLoad){firstLoad=false;dbReady=true;renderAll();tryJoin();toast('Ortak sınıfa bağlanılamadı')}}
 }
 const soon=()=>{clearTimeout(rtTimer);rtTimer=setTimeout(refresh,250)};
-function renderRemote(){$('#liveN').textContent=Math.max(1,Object.keys(online).length);if(view==='oyun')renderSeats();if(view==='analiz')renderAnalysis()}
+function renderRemote(){$('#liveN').textContent=Math.max(1,Object.keys(online).length);if(view==='oyun')renderSeats();if(view==='analiz')renderAnalysis();if(view==='panel')renderPanel()}
 let popNext=false;
 
 /* ---------- görünümler ---------- */
-function route(){const h=(location.hash||'#ana').slice(1);view=['ana','oyun','analiz'].includes(h)?h:'ana';
+function route(){const h=(location.hash||'#ana').slice(1);const prev=view;view=['ana','oyun','analiz'].includes(h)||(h==='panel'&&isTeacher)?h:'ana';
+ $('#panelLink').hidden=!isTeacher;
+ if(prev!==view)scrollTo(0,0); // sekme değişince yeni sayfanın başından aç (mobilde yarıdan açılmasın)
  document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!=='v-'+view);
  document.querySelectorAll('.nav a.t').forEach(a=>a.dataset.v===view?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
  renderAll()}
@@ -524,11 +591,20 @@ function renderMe(){
 
 function renderBoard(){
  const b=$('#board');
- if(!me){b.innerHTML=`<div class="ph"><span>Classroom Atlas · COD 305</span><span>${N} senaryo · yaklaşık 6 dakika</span></div>
+ if(me&&away){b.innerHTML=`<div class="ph"><span>Classroom Atlas · COD 305</span><span>Oturum beklemede</span></div>
+  <h2>Sınıftan çıktın</h2><p class="note">30 dakika boyunca işlem yapmadığın için sıran boşaltıldı. Cevapların kaydedildi; döndüğünde aynı karakterle kaldığın yerden devam edersin.</p>
+  <div class="row"><button id="backB">Sınıfa dön</button></div>`;
+  $('#backB').onclick=comeBack;return}
+ if(!me){
+  const label=pendingJoin?'Sınıfa bağlanıyor…':'Sıramı al';
+  // form zaten ekrandaysa yeniden çizme: yazılan takma ad ve klavye odağı kaybolmasın
+  if($('#joinF')){const jb=$('#joinB');jb.textContent=label;jb.disabled=!!pendingJoin;return}
+  b.innerHTML=`<div class="ph"><span>Classroom Atlas · COD 305</span><span>${N} senaryo · yaklaşık 6 dakika</span></div>
   <h2>Sınıfa katıl</h2><p class="note">Doğru ya da yanlış cevap yok. Bir takma ad seç; sınıfta yalnızca bu ad ve karakterin görünür, cevapların notlandırmada kullanılmaz.</p>
-  <form class="join" id="joinF"><label for="nick">Takma ad</label><input id="nick" maxlength="24" autocomplete="off" placeholder="ör. Mavi Kalem" required>
-  <div class="row" style="margin-top:0"><button type="submit" id="joinB" ${dbReady?'':'disabled'}>${dbReady?'Sıramı al':'Sınıfa bağlanıyor…'}</button></div></form>`;
-  $('#joinF').onsubmit=e=>{e.preventDefault();const n=$('#nick').value.trim().slice(0,24);if(!n)return;me={uid,name:n,joined:Date.now(),answers:blank(),step:0,done:false,updated:0};save();};
+  <form class="join" id="joinF"><label for="nick">Takma ad</label><input id="nick" maxlength="24" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="ör. Mavi Kalem" required value="${esc(nickDraft)}">
+  <div class="row" style="margin-top:0"><button type="submit" id="joinB" ${pendingJoin?'disabled':''}>${label}</button></div></form>`;
+  $('#nick').oninput=e=>{nickDraft=e.target.value};
+  $('#joinF').onsubmit=e=>{e.preventDefault();const n=$('#nick').value.trim().slice(0,24);if(!n)return;$('#nick').blur();pendingJoin=n;tryJoin();renderBoard()};
   return}
  if(me.done&&me.step>=N){const sc=score(me.answers);const top=DIMS.filter(d=>lvl(sc[d.k])).sort((a,b)=>sc[b.k]-sc[a.k]);
   b.innerHTML=`<div class="ph"><span>Tamamlandı</span><span>${N}/${N}</span></div><h2>Karakterin hazır, ${esc(me.name)}.</h2>
@@ -559,7 +635,7 @@ function list(){
  return Object.values(students).filter(Boolean).sort((a,b)=>a.joined-b.joined);
 }
 function renderSeats(){
- const ls=useSample?[]:list(),live=liveMap();
+ const ls=useSample?[]:list().filter(inRoom),live=liveMap();
  const total=Math.max(24,Math.ceil((ls.length+1)/6)*6);
  let h='';
  for(let k=0;k<total;k++){const s=ls[k];
@@ -567,7 +643,7 @@ function renderSeats(){
   const on=!!live[s.uid],q=on&&Number.isFinite(+live[s.uid].q)?Math.min(N,+live[s.uid].q):s.step;
   const n=prog(s),isMe=me&&s.uid===me.uid;
   const st=s.done?'bitti':on?`${Math.min(q+1,N)}. soruda`:`${n}/${N}`;
-  h+=`<div class="seat ${isMe?'me':''} ${on?'on':''}"><span class="st">${on&&!s.done?'● ':''}${st}</span>${av(sco(s),{label:s.name})}<div class="desk"><span class="n">${esc(s.name)}${isMe?' (sen)':''}</span><div class="bar"><i style="width:${n/N*100}%"></i></div></div></div>`}
+  h+=`<div class="seat ${isMe?'mine':''} ${on?'on':''}"><span class="st">${on&&!s.done?'● ':''}${st}</span>${av(sco(s),{label:s.name})}<div class="desk"><span class="n">${esc(s.name)}${isMe?' (sen)':''}</span><div class="bar"><i style="width:${n/N*100}%"></i></div></div></div>`}
  $('#seats').innerHTML=h;
  const solving=ls.filter(s=>live[s.uid]&&!s.done).length;
  $('#roomInfo').textContent=db&&!me&&!isTeacher?'Sınıf arkadaşlarını görmek için takma adınla katıl':db?`${ls.length} öğrenci · ${solving} kişi şu an çözüyor · ${ls.filter(s=>s.done).length} tamamladı`:'Bağlantı yok: yalnız bu cihazda çalışıyor';
@@ -599,8 +675,6 @@ function renderAnalysis(){
  queueMicrotask(()=>openQ.forEach(i=>{const d=document.querySelector(`#anBody details[data-i="${i}"]`);if(d)d.open=true}));
  const ls=list(),A=analyze(ls),live=liveMap();
  $('#sampleBtn').setAttribute('aria-pressed',useSample);$('#sampleBtn').textContent=useSample?'Canlı sınıfa dön':'Örnek sınıfla göster';
- $('#clearBtn').hidden=!(isTeacher&&!useSample);
- $('#csvBtn').hidden=!(isTeacher||useSample); // bireysel cevaplar yalnızca eğitmende
  if(db&&!useSample&&!isTeacher&&!me){$('#anTitle').textContent='Sınıf analizi';$('#anSub').textContent='';
   $('#anBody').innerHTML=`<div class="pan empty-st" style="margin-top:20px">${av({})}<h3>Analizi görmek için sınıfa katıl</h3><p class="mut" style="margin-top:6px">Sınıfın toplu sonuçlarını yalnızca bu sınıfın üyeleri görebilir. Bireysel cevaplar yalnızca eğitmene açıktır.</p><div class="row" style="justify-content:center"><a class="btn" href="#oyun">Oyuna katıl</a></div></div>`;return}
  if(!A.n){$('#anTitle').textContent='Sınıf analizi';$('#anSub').textContent='';
@@ -632,11 +706,35 @@ function renderAnalysis(){
  </div>`;
 }
 
+/* ---------- eğitmen paneli (yalnızca doğrulanmış eğitmen) ---------- */
+function renderPanel(){
+ if(!isTeacher){$('#tpBody').innerHTML='';return}
+ const ls=Object.values(students).filter(Boolean).sort((a,b)=>a.joined-b.joined),live=liveMap();
+ const st=s=>live[s.uid]?['on','çevrimiçi']:inRoom(s)?['in','sırada']:['','çıktı'];
+ const nOn=ls.filter(s=>live[s.uid]).length,nIn=ls.filter(inRoom).length,nDone=ls.filter(s=>s.done).length;
+ $('#tpSub').textContent=`Sınıf: ${CLASS} · bireysel cevaplar yalnızca bu panelde görünür · 30 dk işlem yapmayan öğrenci sıradan kalkar, cevapları burada kalır.`;
+ if(!ls.length){$('#tpBody').innerHTML=`<div class="pan empty-st" style="margin-top:20px">${av({})}<h3>Henüz kimse katılmadı</h3><p class="mut" style="margin-top:6px">Öğrencilere sitenin linkini verin; katıldıkça burada listelenir.</p></div>`;return}
+ const top=s=>{const sc=score(s.answers);return DIMS.filter(d=>lvl(sc[d.k])).sort((a,b)=>sc[b.k]-sc[a.k]).slice(0,3).map(d=>d.tr).join(', ')||'—'};
+ $('#tpBody').innerHTML=`
+ <div class="kpis">
+  <div class="kpi"><b>${ls.length}</b>toplam katılımcı</div>
+  <div class="kpi"><b>${nOn}</b>şu an çevrimiçi</div>
+  <div class="kpi"><b>${nIn}</b>sınıfta (son 30 dk)</div>
+  <div class="kpi"><b>${nDone}</b>tamamlayan</div>
+ </div>
+ <div class="tblw"><table class="tbl">
+  <thead><tr><th></th><th>Takma ad</th><th>Durum</th><th>İlerleme</th><th>Son işlem</th><th>Belirgin eğilimler</th>${Q.map((_,i)=>`<th class="a" title="${esc(Q[i].k)}">S${i+1}</th>`).join('')}</tr></thead>
+  <tbody>${ls.map(s=>{const[c,t]=st(s);return `<tr><td>${av(score(s.answers),{label:s.name})}</td><td><b>${esc(s.name)}</b></td><td><span class="pill ${c}">${t}</span></td><td>${s.done?'bitti':`${cnt(s.answers)}/${N}`}</td><td>${ago(s.updated)}</td><td>${top(s)}</td>${s.answers.map(a=>`<td class="a">${a==null?'·':L[a]}</td>`).join('')}</tr>`}).join('')}</tbody>
+ </table></div>
+ <p class="sm mut" style="margin-top:10px">Toplu dağılımlar ve pedagojik öneriler için <a href="#analiz">Sınıf analizi</a> sekmesine bakın.</p>`;
+}
+
 function renderAll(){
  $('#liveN').textContent=Math.max(1,Object.keys(online).length);
  if(view==='ana')renderCrew();
  if(view==='oyun'){renderMe();renderBoard();renderSeats()}
  if(view==='analiz')renderAnalysis();
+ if(view==='panel')renderPanel();
 }
 
 /* ---------- örnek sınıf (gerçek veri değil) ---------- */
@@ -648,7 +746,7 @@ const SAMPLE=(()=>{let x=7;const rnd=()=>(x=(x*16807)%2147483647)/2147483647;
 
 /* ---------- olaylar ---------- */
 $('#sampleBtn').onclick=()=>{useSample=!useSample;renderAll()};
-$('#csvBtn').onclick=()=>{const ls=list().filter(s=>Array.isArray(s.answers));const head=['ad','tamamladi',...Q.map((_,i)=>'S'+(i+1)),...DIMS.map(d=>d.en)];
+$('#csvBtn').onclick=()=>{if(!isTeacher)return;const ls=Object.values(students).filter(s=>Array.isArray(s.answers));const head=['ad','tamamladi',...Q.map((_,i)=>'S'+(i+1)),...DIMS.map(d=>d.en)];
  const rows=ls.map(s=>{const sc=score(s.answers);return[s.name,s.done?1:0,...s.answers.map(a=>a==null?'':L[a]),...DIMS.map(d=>sc[d.k])]});
  const csv=[head,...rows].map(r=>r.map(v=>/[",\n]/.test(String(v))?`"${String(v).replace(/"/g,'""')}"`:v).join(',')).join('\n');
  navigator.clipboard.writeText(csv).then(()=>toast(`${ls.length} satır kopyalandı`),()=>toast('Kopyalanamadı'))};
@@ -673,7 +771,7 @@ addEventListener('hashchange',route);
 function localMode(msg){
  uid=uid||('local-'+Math.random().toString(36).slice(2,10));
  if(me){me.uid=uid;students[uid]=me}
- dbReady=true;renderAll();if(msg)toast(msg);
+ dbReady=true;renderAll();tryJoin();if(msg)toast(msg);
 }
 async function start(){
  renderStatic();
@@ -686,13 +784,20 @@ async function start(){
   db=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'ca-auth-'+CLASS}});
   // hesap yok: arka planda anonim oturum (tarayıcıda saklanır, yenilemede aynı kalır)
   let{data:{session}}=await db.auth.getSession();
-  if(!session){const r=await db.auth.signInAnonymously();if(r.error)throw r.error;session=r.data.session}
+  // ilk girişte anonim oturum açılamazsa (yavaş mobil ağ, anlık hata) birkaç kez yeniden dene
+  for(let t=0;!session&&t<4;t++){
+   const r=await db.auth.signInAnonymously();
+   if(!r.error){session=r.data.session;break}
+   console.warn(r.error);if(t===3)throw r.error;
+   await new Promise(res=>setTimeout(res,1000*(t+1)));
+  }
   uid=session.user.id;
   if(me&&me.uid!==uid)me.uid=uid;
  }catch(e){console.warn(e);db=null;return localMode('Ortak sınıfa bağlanılamadı: '+(e.message||e))}
  // eğitmen: ?ogretmen=ANAHTAR ile açıldıysa anahtar sunucuda doğrulanır, bu anonim oturum eğitmen olur
  if(teacherKey){const{error}=await db.rpc('claim_teacher',{p_class:CLASS,p_key:teacherKey});
-  isTeacher=!error;canEdit=isTeacher;if(error){console.warn(error);toast('Eğitmen anahtarı geçersiz')}}
+  isTeacher=!error;canEdit=isTeacher;if(error){console.warn(error);toast('Eğitmen anahtarı geçersiz')}
+  if(isTeacher&&!location.hash)location.hash='#panel';route()}
  // canlı sınıf: kim çevrimiçi (presence) + kayıt değişiklikleri (postgres_changes)
  chan=db.channel('sinif-'+CLASS,{config:{presence:{key:uid}}});
  chan.on('presence',{event:'sync'},()=>{const st=chan.presenceState(),o={};
