@@ -521,7 +521,7 @@ let view='ana';
 // her sınıfın kendi yerel kaydı (cod305 eski anahtarı korur)
 const LSK=()=>CLASS==='cod305'?'ca-me-v1':'ca-me-v1-'+CLASS;
 function lsGet(){try{return JSON.parse(localStorage.getItem(LSK())||'null')}catch(e){return null}}
-function lsSet(v){try{localStorage.setItem(LSK(),JSON.stringify(v))}catch(e){}}
+function lsSet(v){try{localStorage.setItem(LSK(),JSON.stringify(v))}catch(e){}if(v)devSet()}
 
 function norm(raw,id){if(!raw||typeof raw!=='object')return null;return{uid:String(raw.uid||id||''),name:String(raw.name||'Anonim').slice(0,24),joined:Number(raw.joined)||0,answers:clean(raw.answers),step:Math.max(0,Math.min(N,Number(raw.step)||0)),done:!!raw.done,updated:Number(raw.updated)||0}}
 
@@ -538,9 +538,9 @@ const sco=s=>s.answers?score(s.answers):s.scores;
 const prog=s=>s.answers?cnt(s.answers):s.answered;
 function seatRec(r){const sc={};DIMS.forEach(d=>{const v=Number(r.scores?.[d.k]);sc[d.k]=Number.isFinite(v)?Math.max(0,Math.min(40,v)):0});
  return{uid:String(r.user_id),name:String(r.name||'Anonim').slice(0,24),joined:Number(r.joined)||0,answers:null,scores:sc,
-  step:Math.max(0,Math.min(N,Number(r.step)||0)),done:!!r.done,answered:Math.max(0,Math.min(N,Number(r.answered)||0)),updated:Number(r.updated)||0}}
-const toRow=m=>({class_id:CLASS,user_id:m.uid,name:m.name,joined:m.joined,answers:m.answers,scores:score(m.answers),step:m.step,done:m.done,updated:m.updated});
-const fromRow=r=>norm({uid:r.user_id,name:r.name,joined:r.joined,answers:r.answers,step:r.step,done:r.done,updated:r.updated},r.user_id);
+  step:Math.max(0,Math.min(N,Number(r.step)||0)),done:!!r.done,answered:Math.max(0,Math.min(N,Number(r.answered)||0)),updated:Number(r.updated)||0,left:Number(r.left_at)||0}}
+const toRow=m=>({class_id:CLASS,user_id:m.uid,name:m.name,joined:m.joined,answers:m.answers,scores:score(m.answers),step:m.step,done:m.done,updated:m.updated,left_at:null});
+const fromRow=r=>{const v=norm({uid:r.user_id,name:r.name,joined:r.joined,answers:r.answers,step:r.step,done:r.done,updated:r.updated},r.user_id);if(v)v.left=Number(r.left_at)||0;return v};
 function track(){if(!chan||!uid)return;if(away){chan.untrack().catch(()=>{});return}chan.track({uid,q:me?me.step:-1,done:!!me?.done}).catch(()=>{})}
 
 /* ---------- zaman aşımı: 30 dk işlem yoksa ya da sitede değilse sıradan kalkar (cevaplar silinmez) ---------- */
@@ -554,20 +554,42 @@ setInterval(()=>{if(!away&&me&&!isTeacher&&Date.now()-lastAct>IDLE)goAway()},300
 // sırada görünür mü: çevrimiçi (sekme açık ve aktif) ya da son işlemi 30 dk içinde
 // gone: "Sınıftan çık" diyenler; açık sayfalarda sıraları hemen boşalır (yeni açılan sayfalarda en geç 30 dk)
 const gone=new Set();
-const inRoom=s=>{if(me&&s.uid===me.uid)return !away;if(online[s.uid])return true;if(gone.has(s.uid))return false;return Date.now()-(s.updated||0)<IDLE};
+const inRoom=s=>{if(me&&s.uid===me.uid)return !away;if(s.left)return false;if(online[s.uid])return true;if(gone.has(s.uid))return false;return Date.now()-(s.updated||0)<IDLE};
 
-/* ---------- çıkış: cevaplar sunucuda kalır, bu cihazdaki kimlik silinir (ortak bilgisayarda sıradaki öğrenci yeni katılır) ---------- */
+/* ---------- cihaz kilidi: bir cihazdan aynı anda yalnızca bir kişi, tek bir sınıfta ---------- */
+const DEV='ca-device';
+const lskOf=c=>c==='cod305'?'ca-me-v1':'ca-me-v1-'+c;
+function devGet(){try{const d=JSON.parse(localStorage.getItem(DEV)||'null');
+  // kilit bayatsa (o sınıfın yerel kaydı yoksa) yok say
+  if(!d||!d.cls||!localStorage.getItem(lskOf(d.cls))||localStorage.getItem(lskOf(d.cls))==='null'){localStorage.removeItem(DEV);return null}return d}catch(e){return null}}
+function devSet(){try{if(me&&!isTeacher)localStorage.setItem(DEV,JSON.stringify({cls:CLASS,title:classTitle(),name:me.name}))}catch(e){}}
+function devClear(){try{const d=JSON.parse(localStorage.getItem(DEV)||'null');if(!d||d.cls===CLASS)localStorage.removeItem(DEV)}catch(e){}}
+// bu cihaz başka bir sınıfta mı?
+const otherLock=()=>{if(isTeacher||me)return null;const d=devGet();return d&&d.cls!==CLASS?d:null};
+// başka sınıftaki kaydı kapat: oradaki kimlikle "ayrıldı" işaretle, kimliği ve yerel kaydı sil
+async function leaveOther(d){
+ try{const c2=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:false,storageKey:'ca-auth-'+d.cls}});
+  const{data}=await c2.auth.getSession();const u=data?.session?.user?.id;
+  if(u){const r=await c2.from('students').update({left_at:Date.now()}).eq('class_id',d.cls).eq('user_id',u);if(r.error)console.warn(r.error)}
+  await c2.auth.signOut({scope:'local'}).catch(()=>{});
+ }catch(e){console.warn(e)}
+ try{localStorage.removeItem(lskOf(d.cls));localStorage.removeItem(DEV)}catch(e){}
+}
+
+/* ---------- çıkış: öğrenci sınıftan ayrılır (herkesin ekranından kalkar), cevapları eğitmende kalır; bu cihazdaki kimlik silinir ---------- */
 async function logout(){
  if(!me)return;
- if(!window.confirm('Sınıftan çıkılsın mı?\n\nCevapların kaydedildi ve eğitmende kalır. Bu cihazdan yeniden girersen yeni bir öğrenci olarak katılırsın.'))return;
+ if(!window.confirm('Sınıftan çıkılsın mı?\n\nSınıftaki yerin herkesin ekranından kalkar. Cevapların eğitmende kalır. Bu cihazdan yeniden girersen yeni bir öğrenci olarak katılırsın.'))return;
  const b=$('#outB');b.disabled=true;b.textContent='Çıkılıyor…';
  try{await saveQueue}catch(e){}
+ if(db&&uid){try{const r=await db.from('students').update({left_at:Date.now()}).eq('class_id',CLASS).eq('user_id',uid);if(r.error)console.warn(r.error)}catch(e){console.warn(e)}}
  try{if(chan){chan.send({type:'broadcast',event:'left',payload:{uid}});await chan.untrack()}}catch(e){}
- lsSet(null);me=null;pend=null;onServer=false;away=false;
+ leftHere();
  if(db){try{await db.auth.signOut({scope:'local'})}catch(e){console.warn(e)}
   location.hash='#ana';location.reload();return}
  b.disabled=false;b.textContent='Sınıftan çık';toast('Sınıftan çıktın.');renderAll();
 }
+function leftHere(){lsSet(null);devClear();me=null;pend=null;onServer=false;away=false}
 const ago=t=>{if(!t)return'—';const m=Math.round((Date.now()-t)/60000);return m<1?'az önce':m<60?`${m} dk önce`:m<1440?`${Math.round(m/60)} sa önce`:`${Math.round(m/1440)} gün önce`};
 
 let saveQueue=Promise.resolve();
@@ -575,7 +597,7 @@ let saveQueue=Promise.resolve();
 let onServer=false,saving=0,lastSaved=0;
 // katılım: bağlantı hazır değilken "Sıramı al"a basılırsa istek bekletilir ve bağlantı kurulunca kendiliğinden tamamlanır
 let pendingJoin=null,nickDraft='';
-function tryJoin(){if(!pendingJoin||!dbReady||!uid||me)return;const n=pendingJoin;pendingJoin=null;nickDraft='';
+function tryJoin(){if(!pendingJoin||!dbReady||!uid||me)return;if(otherLock()){pendingJoin=null;renderBoard();return}const n=pendingJoin;pendingJoin=null;nickDraft='';
  me={uid,name:n,joined:Date.now(),answers:blank(),step:0,done:false,updated:0};lastAct=Date.now();away=false;save()}
 async function save(){
  if(!me)return;
@@ -614,14 +636,16 @@ async function refresh(){
    summary=null;
   }else{ // öğrenci: sınıftakilerin yalnızca avatar + ilerlemesi, kendi cevaplarım, sınıf toplamları
    const[a,b]=await Promise.all([
-    db.from('seats').select('user_id,name,joined,scores,step,done,answered,updated').eq('class_id',CLASS),
-    db.from('students').select('user_id,name,joined,answers,step,done,updated').eq('class_id',CLASS).eq('user_id',uid).maybeSingle()]);
+    db.from('seats').select('user_id,name,joined,scores,step,done,answered,updated,left_at').eq('class_id',CLASS),
+    db.from('students').select('user_id,name,joined,answers,step,done,updated,left_at').eq('class_id',CLASS).eq('user_id',uid).maybeSingle()]);
    if(a.error)throw a.error;if(b.error)throw b.error;
    for(const r of a.data||[]){const v=seatRec(r);if(v.uid)nx[v.uid]=v}
    if(b.data){const v=fromRow(b.data);if(v&&v.uid)nx[v.uid]=v}
    if(b.data){const sm=await db.rpc('class_summary',{p_class:CLASS});summary=sm.error?null:sm.data}else summary=null;
   }
-  students=nx;let mine=false;
+  // kaydım "ayrıldı" işaretli (başka sekmeden çıkıldı): bu sekmede de çık
+  if(!isTeacher&&nx[uid]?.left&&me&&!saving){leftHere();try{await db.auth.signOut({scope:'local'})}catch(e){}location.hash='#ana';location.reload();return}
+  students=nx;let mine=false;if(me&&!isTeacher)devSet();
   if(nx[uid]){onServer=true;const s=nx[uid];if(!me||s.updated>(me.updated||0)){me=s;mine=true}}
   // kaydım sunucuda yok: yalnızca bu okuma son başarılı kayıttan sonra başladıysa ve süren kayıt yoksa (eğitmen sınıfı sıfırladı).
   // Yeni katılan ve kaydı henüz yolda olan öğrenci böylece giriş ekranına geri atılmaz.
@@ -670,6 +694,14 @@ function renderBoard(){
   <h2>Sınıftan çıktın</h2><p class="note">30 dakika boyunca işlem yapmadığın için sıran boşaltıldı. Cevapların kaydedildi; döndüğünde aynı karakterle kaldığın yerden devam edersin.</p>
   <div class="row"><button id="backB">Sınıfa dön</button></div>`;
   $('#backB').onclick=comeBack;return}
+ // cihaz kilidi: bu cihazdan başka bir sınıfa zaten katılınmışsa ikinci kişi olarak katılınamaz
+ const lk=db?otherLock():null;
+ if(lk){b.innerHTML=`<div class="ph"><span>Classroom Atlas</span><span>Bu cihaz kullanımda</span></div>
+  <h2>Bu cihazdan zaten katıldın</h2><p class="note"><b>${esc(lk.title||lk.cls)}</b> sınıfında <b>${esc(lk.name||'bir öğrenci')}</b> olarak katılmışsın. Bir cihazdan aynı anda yalnızca bir kişi katılabilir.</p>
+  <div class="pick"><a class="btn" href="${esc(studentLink(lk.cls))}#oyun">O sınıfa dön</a><button class="ghost" id="lkOut">Oradan çık, buraya katıl</button></div>`;
+  $('#lkOut').onclick=async e=>{if(!window.confirm(`"${lk.title||lk.cls}" sınıfından çıkılsın mı? Oradaki yerin kalkar, cevapların eğitmende kalır.`))return;
+   e.target.disabled=true;e.target.textContent='Çıkılıyor…';await leaveOther(lk);toast('Önceki sınıftan çıktın');renderAll()};
+  return}
  // sınıf seçimi: sınıf yok/kapalıysa ya da ana linkten gelinip birden çok açık sınıf varsa
  if(!me&&!isTeacher&&db&&(classMissing||classClosed||(!hasClassParam&&openClasses.length>1))){
   const head=classMissing?'Bu sınıf bulunamadı':classClosed?'Bu sınıf şu an kapalı':'Sınıfını seç';
@@ -812,7 +844,7 @@ function flyItem(p){
  const sr=view==='oyun'?rectOf(seatEl(p.from)):null;
  let [sx,sy]=sr?clampPt(sr.left+sr.width/2,sr.top+sr.height*.35):[innerWidth*(.2+Math.random()*.6),innerHeight+30];
  const e=document.createElement('span');e.className='fly';e.innerHTML=ico(it);e.setAttribute('aria-hidden','true');document.body.append(e);
- sfx(i); // ses atıldığı anda çalar
+ if(forMe)sfx(i); // ses yalnızca nesnenin atıldığı kişinin cihazında, atıldığı anda çalar
  const done=()=>{if(tEl&&onScreen(rectOf(tEl))){tEl.classList.remove('hit');void tEl.offsetWidth;tEl.classList.add('hit')}};
  if(forMe&&Date.now()-lastBubble>1500){lastBubble=Date.now();const who=students[p.from]?.name||'Bir arkadaşın';toast(`${who} sana ${itName(it)} attı!`)}
  if(reduceMotion){e.style.transform=`translate(${tx}px,${ty}px)`;done();e.animate([{opacity:0},{opacity:1},{opacity:0}],{duration:900}).onfinish=()=>e.remove();return}
@@ -1016,7 +1048,7 @@ function renderPanel(){
  $('#tpTitle').textContent='Eğitmen paneli · '+(classInfo?.title||(CLASS==='cod305'?'COD 305':CLASS));
  renderClasses();
  const ls=Object.values(students).filter(Boolean).sort((a,b)=>a.joined-b.joined),live=liveMap();
- const st=s=>live[s.uid]?['on','çevrimiçi']:inRoom(s)?['in','sırada']:['','çıktı'];
+ const st=s=>s.left?['','ayrıldı']:live[s.uid]?['on','çevrimiçi']:inRoom(s)?['in','sırada']:['','çıktı'];
  const nOn=ls.filter(s=>live[s.uid]).length,nIn=ls.filter(inRoom).length,nDone=ls.filter(s=>s.done).length;
  $('#tpSub').textContent=`Sınıf: ${CLASS} · bireysel cevaplar yalnızca bu panelde görünür · 30 dk işlem yapmayan öğrenci sıradan kalkar, cevapları burada kalır.`;
  if(!ls.length){$('#tpBody').innerHTML=`<div class="pan empty-st" style="margin-top:20px">${av({})}<h3>Henüz kimse katılmadı</h3><p class="mut" style="margin-top:6px">Öğrencilere sitenin linkini verin; katıldıkça burada listelenir.</p></div>`;return}
@@ -1089,7 +1121,7 @@ function localMode(msg){
  dbReady=true;renderAll();tryJoin();if(msg)toast(msg);
 }
 /* ---------- yeni sürüm denetimi: GitHub sayfayı 10 dk önbellekte tutar; yeni sürüm çıkınca sayfa kendini yeniler ---------- */
-const BUILD='2026-12-21-ses3';
+const BUILD='2026-12-21-cihaz';
 async function checkBuild(){
  try{const t=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');
   const m=t.match(/const BUILD='([^']+)'/);if(!m||m[1]===BUILD)return;
@@ -1140,7 +1172,10 @@ async function start(){
  // canlı sınıf: kim çevrimiçi (presence) + kayıt değişiklikleri (postgres_changes)
  chan=db.channel('sinif-'+CLASS,{config:{presence:{key:uid}}});
  chan.on('broadcast',{event:'throw'},({payload})=>flyItem(payload));
- chan.on('broadcast',{event:'left'},({payload})=>{if(payload?.uid){gone.add(String(payload.uid));renderRemote()}});
+ chan.on('broadcast',{event:'left'},({payload})=>{if(!payload?.uid)return;
+  // aynı cihazın başka sekmesinde "Sınıftan çık" denildiyse bu sekme de çıkar
+  if(String(payload.uid)===uid&&me&&!isTeacher){leftHere();location.hash='#ana';location.reload();return}
+  gone.add(String(payload.uid));renderRemote()});
  chan.on('presence',{event:'sync'},()=>{const st=chan.presenceState(),o={};
     for(const[k,arr]of Object.entries(st)){const p=arr[arr.length-1]||{};o[k]={q:Number(p.q),done:!!p.done}}
     online=o;renderRemote();
