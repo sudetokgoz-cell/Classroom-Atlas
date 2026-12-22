@@ -818,10 +818,22 @@ const SFX=[ // sıra DIMS ile aynı
 function sfx(i){const f=SFX[i|0];if(f)withAudio(f)}
 function throwAt(to){
  if(!canThrow()||!to||to===uid)return;const now=Date.now();if(now-lastThrow<300)return;lastThrow=now;
- const p={from:uid,to,i:item};
- try{chan.send({type:'broadcast',event:'throw',payload:p})}catch(e){}
+ const p={from:uid,to,i:item,id:Math.random().toString(36).slice(2)+now.toString(36)};
+ seen.add(p.id);cast('throw',p);flyItem(p);
+ // hedefin telefonu o an kopuksa kaybolmasın: "ulaştı" yanıtı gelene kadar aralıklarla yeniden gönder (alıcı aynı nesneyi bir kez gösterir)
+ pending.set(p.id,[3000,7000,13000,21000,32000].map(t=>setTimeout(()=>cast('throw',p),t)));setTimeout(()=>pending.delete(p.id),33000);
+}
+const seen=new Set(),pending=new Map();
+function cast(event,payload){try{Promise.resolve(chan?.send({type:'broadcast',event,payload})).catch(()=>{})}catch(e){}}
+function gotAck(p){const t=pending.get(p?.id);if(t){t.forEach(clearTimeout);pending.delete(p.id)}}
+const waiting=[]; // ekran kapalıyken gelenler: sayfaya dönünce gösterilir
+function receiveThrow(p){
+ if(!p||typeof p.to!=='string')return;const mine=p.to===uid;
+ if(p.id){if(mine)cast('got',{id:p.id});if(seen.has(p.id))return;seen.add(p.id);if(seen.size>500)seen.delete(seen.values().next().value)}
+ if(document.hidden){if(mine&&waiting.length<6)waiting.push(p);return}
  flyItem(p);
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)waiting.splice(0).forEach((p,i)=>setTimeout(()=>flyItem(p),500+i*350))});
 // ekran dışındaki noktayı görünür alana çek (uçuş her zaman ekranda görünsün)
 const clampPt=(x,y)=>[Math.max(24,Math.min(innerWidth-24,x)),Math.max(80,Math.min(innerHeight-24,y))];
 let lastBubble=0;
@@ -849,7 +861,7 @@ function flyItem(p){
  if(forMe)sfx(i); // ses yalnızca nesnenin atıldığı kişinin cihazında, atıldığı anda çalar
  const done=()=>{if(tEl&&onScreen(rectOf(tEl))){tEl.classList.remove('hit');void tEl.offsetWidth;tEl.classList.add('hit')}};
  if(forMe&&Date.now()-lastBubble>1500){lastBubble=Date.now();const who=students[p.from]?.name||'Bir arkadaşın';toast(`${who} sana ${itName(it)} attı! (${it[2]})`)}
- if(reduceMotion){e.style.transform=`translate(${tx}px,${ty}px)`;done();e.animate([{opacity:0},{opacity:1},{opacity:0}],{duration:900}).onfinish=()=>e.remove();return}
+ if(reduceMotion){e.style.transform=`translate(${tx}px,${ty}px)`;done();e.animate([{opacity:0},{opacity:1,offset:.15},{opacity:1,offset:.8},{opacity:0}],{duration:1800}).onfinish=()=>e.remove();return}
  const dx=(Math.random()-.5)*50,peak=Math.min(sy,ty)-70-Math.random()*50,dur=1500;
  e.animate([
   {transform:`translate(${sx}px,${sy}px) scale(.55) rotate(0deg)`,opacity:.95},
@@ -1203,7 +1215,7 @@ function localMode(msg){
  dbReady=true;renderAll();tryJoin();if(msg)toast(msg);
 }
 /* ---------- yeni sürüm denetimi: GitHub sayfayı 10 dk önbellekte tutar; yeni sürüm çıkınca sayfa kendini yeniler ---------- */
-const BUILD='2026-12-22-excel';
+const BUILD='2026-12-22-canli-baglanti';
 async function checkBuild(){
  try{const t=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');
   const m=t.match(/const BUILD='([^']+)'/);if(!m||m[1]===BUILD)return;
@@ -1250,13 +1262,26 @@ async function start(){
    classInfo=all.find(c=>c.id===CLASS)||null;classMissing=!classInfo;classClosed=!!classInfo&&!classInfo.is_open;
    openClasses=all.filter(c=>c.is_open).sort((a,b)=>String(a.title||a.id).localeCompare(String(b.title||b.id),'tr'))}}
  // canlı sınıf: kim çevrimiçi (presence) + kayıt değişiklikleri (postgres_changes)
- chan=db.channel('sinif-'+CLASS,{config:{presence:{key:uid}}});
- chan.on('broadcast',{event:'throw'},({payload})=>flyItem(payload));
- chan.on('broadcast',{event:'left'},({payload})=>{if(!payload?.uid)return;
+ connectLive();
+ await refresh();
+ setInterval(refresh,30000); // canlı bağlantı koparsa yedek eşitleme
+}
+/* ---------- canlı bağlantı: telefon ekranı kapanınca ya da ağ değişince bağlantı sessizce ölebilir;
+   o durumda atmak çalışır ama gelenler görünmez. Bu yüzden bağlantı izlenir ve gerekirse sıfırdan kurulur. ---------- */
+let live=null,liveAt=0,badLive=0,hiddenAt=0;
+function connectLive(){
+ if(!db||!uid)return;
+ const old=live;liveAt=Date.now();badLive=0;
+ live=window.supabase.createClient(CFG.url,CFG.key,{accessToken:async()=>(await db.auth.getSession()).data.session?.access_token||null,realtime:{heartbeatIntervalMs:10000}});
+ const c=chan=live.channel('sinif-'+CLASS,{config:{presence:{key:uid}}});
+ if(old)try{Promise.resolve(old.realtime.disconnect()).catch(()=>{})}catch(e){}
+ c.on('broadcast',{event:'throw'},({payload})=>{if(c===chan)receiveThrow(payload)});
+ c.on('broadcast',{event:'got'},({payload})=>gotAck(payload));
+ c.on('broadcast',{event:'left'},({payload})=>{if(!payload?.uid)return;
   // aynı cihazın başka sekmesinde "Sınıftan çık" denildiyse bu sekme de çıkar
   if(String(payload.uid)===uid&&me&&!isTeacher){leftHere();location.hash='#ana';location.reload();return}
   gone.add(String(payload.uid));renderRemote()});
- chan.on('presence',{event:'sync'},()=>{const st=chan.presenceState(),o={};
+ c.on('presence',{event:'sync'},()=>{if(c!==chan)return;const st=c.presenceState(),o={};
     for(const[k,arr]of Object.entries(st)){const p=arr[arr.length-1]||{};o[k]={q:Number(p.q),done:!!p.done}}
     online=o;renderRemote();
     // listede olmayan biri çevrimiçi olduysa (yeni katılan) kayıtları hemen yeniden oku; canlı kayıt bildirimi gecikse de görünsün
@@ -1264,10 +1289,16 @@ async function start(){
   // yalnızca sıralar (avatar + ilerleme) yayınlanır; cevaplar canlı yayına girmez
   .on('postgres_changes',{event:'*',schema:'public',table:'seats',filter:'class_id=eq.'+CLASS},soon)
   .on('postgres_changes',{event:'DELETE',schema:'public',table:'seats'},soon)
-  .subscribe(s=>{if(s==='SUBSCRIBED'){track();soon()}});
- await refresh();
- setInterval(refresh,30000); // canlı bağlantı koparsa yedek eşitleme
+ ;
+ // önce oturum anahtarı, sonra abonelik (sıra kayıtları yetkiyle yayınlanır)
+ live.realtime.setAuth().catch(()=>{}).then(()=>{if(c===chan)c.subscribe(s=>{if(s==='SUBSCRIBED'&&c===chan){track();soon()}})});
 }
+const relive=()=>{if(chan&&!document.hidden&&Date.now()-liveAt>3000)connectLive()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden){hiddenAt=Date.now();return}if(hiddenAt&&Date.now()-hiddenAt>4000)relive()});
+addEventListener('pageshow',e=>{if(e.persisted)relive()});
+addEventListener('online',relive);
+// 5 sn'de bir: kanal iki kez üst üste bağlı değilse yeniden kur
+setInterval(()=>{if(!chan||document.hidden)return;badLive=chan.state==='joined'&&live.realtime.isConnected()?0:badLive+1;if(badLive>=2&&Date.now()-liveAt>12000)relive()},5000);
 start();
 }
 </script>
